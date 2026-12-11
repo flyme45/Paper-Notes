@@ -1,0 +1,2550 @@
+
+<!doctype html>
+<html lang="zh" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="[NeurIPS 2026][Transformer] 本文发现循环 Transformer 在简单算法任务中长度外推的极高方差源于训练序列长度与循环次数的伪相关，提出在训练阶段引入随机循环深度与基于强化学习的自适应停止（RL-Halting），将停止时机视为训练期归纳偏置，显著抑制了分布外预测震荡并提升了准确率与稳定性的权衡边界。">
+      
+      
+      
+        <link rel="canonical" href="https://flyme45.github.io/Paper-Notes/NeurIPS2026/llm_reasoning/stabilizing_extrapolation_in_looped_transformers_via_learned_stochastic/">
+      
+      
+      
+      
+        
+      
+      
+      <link rel="icon" href="../../../assets/favicon.svg">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.7.7">
+    
+    
+
+  <title>[论文解读] Stabilizing Extrapolation in Looped Transformers via Learned Stochastic Stopping</title>
+
+    
+      <link rel="stylesheet" href="../../../assets/stylesheets/main.ec1eaa64.min.css">
+      
+        
+        <link rel="stylesheet" href="../../../assets/stylesheets/palette.ab4e12ef.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+    
+    
+      <link rel="stylesheet" href="../../../stylesheets/personal-attribution.css">
+    
+      <link rel="stylesheet" href="../../../stylesheets/extra.css">
+    
+    <script>__md_scope=new URL("../../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+
+<meta name="msvalidate.01" content="114D58B390D11BE882DB17E9BF9BF2F2" />
+
+
+
+
+<script data-site-url="https://flyme45.github.io/Paper-Notes/"
+        data-analytics-token="addbd9c7107a490092d47711a630688f">
+(function() {
+  var analyticsConfig = document.currentScript.dataset;
+  var canonicalHost = new URL(analyticsConfig.siteUrl).hostname;
+  if (window.location.hostname !== canonicalHost) return;
+
+  var beacon = document.createElement('script');
+  beacon.src = 'https://static.cloudflareinsights.com/beacon.min.js';
+  beacon.dataset.cfBeacon = JSON.stringify({
+    token: analyticsConfig.analyticsToken
+  });
+  document.head.appendChild(beacon);
+})();
+</script>
+
+
+
+<meta name="robots" content="index,follow,max-snippet:180,max-image-preview:large" />
+<meta name="googlebot" content="index,follow,max-snippet:180,max-image-preview:large" />
+
+
+<script>
+(function() {
+  function markChromeNoSnippet() {
+    var selectors = [
+      '.md-header', '.md-tabs', '.md-sidebar', '.md-search',
+      '.md-footer', '.md-source', '.md-top'
+    ];
+    selectors.forEach(function(selector) {
+      document.querySelectorAll(selector).forEach(function(node) {
+        node.setAttribute('data-nosnippet', '');
+      });
+    });
+  }
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', markChromeNoSnippet);
+  } else {
+    markChromeNoSnippet();
+  }
+})();
+</script>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<meta name="keywords" content="NeurIPS 2026, Transformer, 长度泛化, 随机停止策略, 强化学习停止准则, 外推稳定性" />
+
+
+<meta property="article:tag" content="NeurIPS 2026" />
+
+<meta property="article:tag" content="Transformer" />
+
+<meta property="article:tag" content="长度泛化" />
+
+<meta property="article:tag" content="随机停止策略" />
+
+<meta property="article:tag" content="强化学习停止准则" />
+
+<meta property="article:tag" content="外推稳定性" />
+
+
+
+
+<!-- OpenGraph & Twitter Card -->
+<meta property="og:site_name" content="📚 AI Paper Notes" />
+<meta property="og:type" content="article" />
+<meta property="og:url" content="https://flyme45.github.io/Paper-Notes/NeurIPS2026/llm_reasoning/stabilizing_extrapolation_in_looped_transformers_via_learned_stochastic/" />
+<meta property="og:title" content="[论文解读] Stabilizing Extrapolation in Looped Transformers via Learned Stochastic Stopping" />
+<meta property="og:description" content="[NeurIPS 2026][Transformer] 本文发现循环 Transformer 在简单算法任务中长度外推的极高方差源于训练序列长度与循环次数的伪相关，提出在训练阶段引入随机循环深度与基于强化学习的自适应停止（RL-Halting），将停止时机视为训练期归纳偏置，显著抑制了分布外预测震荡并提升了准确率与稳定性的权衡边界。" />
+<meta name="twitter:card" content="summary" />
+<meta name="twitter:title" content="[论文解读] Stabilizing Extrapolation in Looped Transformers via Learned Stochastic Stopping" />
+<meta name="twitter:description" content="[NeurIPS 2026][Transformer] 本文发现循环 Transformer 在简单算法任务中长度外推的极高方差源于训练序列长度与循环次数的伪相关，提出在训练阶段引入随机循环深度与基于强化学习的自适应停止（RL-Halting），将停止时机视为训练期归纳偏置，显著抑制了分布外预测震荡并提升了准确率与稳定性的权衡边界。" />
+
+
+<!-- JSON-LD: Organization (site-wide entity; referenced by @id elsewhere) -->
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "Organization",
+  "@id": "https://papernotes.org/#organization",
+  "name": "AI Paper Notes",
+  "alternateName": "论文笔记",
+  "url": "https://papernotes.org/",
+  "sameAs": [
+    "https://github.com/zhaoyang97/Paper-Notes",
+    "https://en.papernotes.org/"
+  ]
+}
+</script>
+
+<!-- JSON-LD: ScholarlyArticle (paper page) -->
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "ScholarlyArticle",
+  "name": "[\u8bba\u6587\u89e3\u8bfb] Stabilizing Extrapolation in Looped Transformers via Learned Stochastic Stopping",
+  "headline": "[\u8bba\u6587\u89e3\u8bfb] Stabilizing Extrapolation in Looped Transformers via Learned Stochastic Stopping",
+  "description": "[NeurIPS 2026][Transformer] \u672c\u6587\u53d1\u73b0\u5faa\u73af Transformer \u5728\u7b80\u5355\u7b97\u6cd5\u4efb\u52a1\u4e2d\u957f\u5ea6\u5916\u63a8\u7684\u6781\u9ad8\u65b9\u5dee\u6e90\u4e8e\u8bad\u7ec3\u5e8f\u5217\u957f\u5ea6\u4e0e\u5faa\u73af\u6b21\u6570\u7684\u4f2a\u76f8\u5173\uff0c\u63d0\u51fa\u5728\u8bad\u7ec3\u9636\u6bb5\u5f15\u5165\u968f\u673a\u5faa\u73af\u6df1\u5ea6\u4e0e\u57fa\u4e8e\u5f3a\u5316\u5b66\u4e60\u7684\u81ea\u9002\u5e94\u505c\u6b62\uff08RL-Halting\uff09\uff0c\u5c06\u505c\u6b62\u65f6\u673a\u89c6\u4e3a\u8bad\u7ec3\u671f\u5f52\u7eb3\u504f\u7f6e\uff0c\u663e\u8457\u6291\u5236\u4e86\u5206\u5e03\u5916\u9884\u6d4b\u9707\u8361\u5e76\u63d0\u5347\u4e86\u51c6\u786e\u7387\u4e0e\u7a33\u5b9a\u6027\u7684\u6743\u8861\u8fb9\u754c\u3002",
+  "url": "https://flyme45.github.io/Paper-Notes/NeurIPS2026/llm_reasoning/stabilizing_extrapolation_in_looped_transformers_via_learned_stochastic/",
+  "mainEntityOfPage": "https://flyme45.github.io/Paper-Notes/NeurIPS2026/llm_reasoning/stabilizing_extrapolation_in_looped_transformers_via_learned_stochastic/",
+  "inLanguage": "zh-CN",
+  "isAccessibleForFree": true,
+  "learningResourceType": "AI paper note",
+  "genre": "论文解读",
+  
+  "keywords": "NeurIPS 2026, Transformer, \u957f\u5ea6\u6cdb\u5316, \u968f\u673a\u505c\u6b62\u7b56\u7565, \u5f3a\u5316\u5b66\u4e60\u505c\u6b62\u51c6\u5219, \u5916\u63a8\u7a33\u5b9a\u6027",
+  "about": [
+    { "@type": "Thing", "name": "NeurIPS 2026" },
+    { "@type": "Thing", "name": "Transformer" },
+    { "@type": "Thing", "name": "\u957f\u5ea6\u6cdb\u5316" },
+    { "@type": "Thing", "name": "\u968f\u673a\u505c\u6b62\u7b56\u7565" },
+    { "@type": "Thing", "name": "\u5f3a\u5316\u5b66\u4e60\u505c\u6b62\u51c6\u5219" },
+    { "@type": "Thing", "name": "\u5916\u63a8\u7a33\u5b9a\u6027" }
+  ],
+  
+  "datePublished": "2026-12-12",
+  "dateModified": "2026-12-12",
+  "author": { "@id": "https://papernotes.org/#organization" },
+  "publisher": { "@id": "https://papernotes.org/#organization" }
+}
+</script>
+
+
+<!-- JSON-LD: BreadcrumbList -->
+
+
+
+
+
+
+
+
+
+
+
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "BreadcrumbList",
+  "itemListElement": [
+    {
+      "@type": "ListItem",
+      "position": 1,
+      "name": "AI Paper Notes",
+      "item": "https://flyme45.github.io/Paper-Notes/"
+    },
+    {
+      "@type": "ListItem",
+      "position": 2,
+      "name": "[\u8bba\u6587\u89e3\u8bfb] Stabilizing Extrapolation in Looped Transformers via Learned Stochastic Stopping",
+      "item": "https://flyme45.github.io/Paper-Notes/NeurIPS2026/llm_reasoning/stabilizing_extrapolation_in_looped_transformers_via_learned_stochastic/"
+    }
+  ]
+}
+</script>
+
+
+
+<script>
+(function() {
+  "use strict";
+  var entities = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", "#39": "'" };
+
+  // The index stores HTML-escaped titles; readers usually paste plain text.
+  function titleKey(value) {
+    return value.replace(/&(amp|lt|gt|quot|apos|#39);/g, function(_, entity) {
+      return entities[entity];
+    }).normalize("NFKC").toLowerCase()
+      .replace(/^\s*\[(?:论文解读|paper note)\]\s*/, "")
+      .replace(/[\u00ad\u200b-\u200d\ufeff]/g, "")
+      .replace(/[\p{P}\s]+/gu, " ").trim();
+  }
+
+  var distinctionKeys = new Set([
+    "oral", "spotlight", "highlight", "sac-highlight", "best-paper",
+    "best-student-paper", "best-paper-runner-up", "best-social-impact-paper",
+    "best-resource-paper", "best-theme-paper", "honorable-mention", "outstanding-paper"
+  ]);
+
+  function distinctionKey(query) {
+    var key = titleKey(query).replace(/ /g, "-");
+    if (key === "honourable-mention") key = "honorable-mention";
+    return distinctionKeys.has(key) ? key : "";
+  }
+
+  window.__pnSearchTitle = { key: titleKey, distinction: distinctionKey };
+})();
+</script>
+
+<script>
+(function() {
+  // ── Bilingual query expansion mapping (中↔英) ──
+  var P = [
+    "上下文学习|in-context learning","持续学习|continual learning","课程学习|curriculum learning",
+    "小样本学习|few-shot learning","零样本|zero-shot","元学习|meta-learning",
+    "模仿学习|imitation learning","主动学习|active learning","自监督学习|self-supervised learning",
+    "多任务学习|multi-task learning","迁移学习|transfer learning","强化学习|reinforcement learning",
+    "对比学习|contrastive learning","知识蒸馏|knowledge distillation","联邦学习|federated learning",
+    "微调|fine-tuning","预训练|pre-training","指令微调|instruction tuning",
+    "合成数据|synthetic data","数据增强|data augmentation",
+    "推理|reasoning","空间推理|spatial reasoning","视觉推理|visual reasoning",
+    "幻觉|hallucination","越狱攻击|jailbreak","对齐|alignment","奖励模型|reward model",
+    "偏好优化|preference optimization","推测解码|speculative decoding","长上下文|long context",
+    "知识编辑|knowledge editing","知识图谱|knowledge graph","代码生成|code generation",
+    "多智能体|multi-agent","具身智能|embodied ai","视觉定位|visual grounding",
+    "文生图|text-to-image","视频生成|video generation","新视角合成|novel view synthesis",
+    "运动生成|motion generation","鲁棒性|robustness","对抗攻击|adversarial attack",
+    "差分隐私|differential privacy","可解释性|interpretability","泛化|generalization",
+    "不确定性|uncertainty","异常检测|anomaly detection","因果推理|causal inference",
+    "基础模型|foundation model","世界模型|world model","扩散模型|diffusion model",
+    "目标检测|object detection","语义分割|semantic segmentation","实例分割|instance segmentation",
+    "图像分割|image segmentation","点云|point cloud","深度估计|depth estimation",
+    "光流|optical flow","姿态估计|pose estimation","图像复原|image restoration",
+    "图像生成|image generation","图像编辑|image editing","超分辨率|super-resolution",
+    "视频理解|video understanding","动作识别|action recognition","视觉问答|visual question answering",
+    "文生视频|text-to-video","语音识别|speech recognition","自动驾驶|autonomous driving",
+    "遥感|remote sensing","医学影像|medical imaging","模型压缩|model compression",
+    "量化|quantization","多模态|multi-modal","跨模态|cross-modal",
+    "图神经网络|graph neural network","注意力机制|attention mechanism",
+    "域适应|domain adaptation","领域泛化|domain generalization","分布外|out-of-distribution",
+    "开放词汇|open-vocabulary","人脸识别|face recognition","机器翻译|machine translation",
+    "情感分析|sentiment analysis","文档理解|document understanding","问答|question answering",
+    "轨迹预测|trajectory prediction","图像修复|image inpainting","去噪|denoising",
+    "模型剪枝|model pruning","参数高效微调|parameter-efficient fine-tuning",
+    "灾难性遗忘|catastrophic forgetting","3D目标检测|3d object detection",
+  ];
+  var M = {};
+  P.forEach(function(p) { var s = p.split('|'); M[s[0]] = s[1]; M[s[1]] = s[0]; });
+
+  function expand(q) {
+    var ql = q.toLowerCase().trim();
+    if (M[ql]) return q + ' ' + M[ql];
+    var extra = [], seen = {};
+    for (var t in M) {
+      if (ql.indexOf(t) !== -1 && !seen[M[t]]) { seen[M[t]] = true; extra.push(M[t]); }
+    }
+    return extra.length ? q + ' ' + extra.join(' ') : q;
+  }
+  window.__pnExpand = expand;
+})();
+</script>
+
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="custom" data-md-color-accent="deep-purple">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#stabilizing-extrapolation-in-looped-transformers-via-learned-stochastic-stopping" class="md-skip">
+          跳转至
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      
+
+
+<header class="md-header" data-md-component="header" data-nosnippet>
+  <nav class="md-header__inner md-grid" aria-label="页眉">
+    <a href="../../.." title="📚 AI Paper Notes" class="md-header__button md-logo" aria-label="📚 AI Paper Notes" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 21.5c-1.35-.85-3.8-1.5-5.5-1.5-1.65 0-3.35.3-4.75 1.05-.1.05-.15.05-.25.05-.25 0-.5-.25-.5-.5V6c.6-.45 1.25-.75 2-1 1.11-.35 2.33-.5 3.5-.5 1.95 0 4.05.4 5.5 1.5 1.45-1.1 3.55-1.5 5.5-1.5 1.17 0 2.39.15 3.5.5.75.25 1.4.55 2 1v14.6c0 .25-.25.5-.5.5-.1 0-.15 0-.25-.05-1.4-.75-3.1-1.05-4.75-1.05-1.7 0-4.15.65-5.5 1.5M12 8v11.5c1.35-.85 3.8-1.5 5.5-1.5 1.2 0 2.4.15 3.5.5V7c-1.1-.35-2.3-.5-3.5-.5-1.7 0-4.15.65-5.5 1.5m1 3.5c1.11-.68 2.6-1 4.5-1 .91 0 1.76.09 2.5.28V9.23c-.87-.15-1.71-.23-2.5-.23q-2.655 0-4.5.84zm4.5.17c-1.71 0-3.21.26-4.5.79v1.69c1.11-.65 2.6-.99 4.5-.99 1.04 0 1.88.08 2.5.24v-1.5c-.87-.16-1.71-.23-2.5-.23m2.5 2.9c-.87-.16-1.71-.24-2.5-.24-1.83 0-3.33.27-4.5.8v1.69c1.11-.66 2.6-.99 4.5-.99 1.04 0 1.88.08 2.5.24z"/></svg>
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            📚 AI Paper Notes
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              [论文解读] Stabilizing Extrapolation in Looped Transformers via Learned Stochastic Stopping
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: light)" data-md-color-scheme="default" data-md-color-primary="custom" data-md-color-accent="deep-purple"  aria-label="切换暗色模式"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="切换暗色模式" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 7a5 5 0 0 1 5 5 5 5 0 0 1-5 5 5 5 0 0 1-5-5 5 5 0 0 1 5-5m0 2a3 3 0 0 0-3 3 3 3 0 0 0 3 3 3 3 0 0 0 3-3 3 3 0 0 0-3-3m0-7 2.39 3.42C13.65 5.15 12.84 5 12 5s-1.65.15-2.39.42zM3.34 7l4.16-.35A7.2 7.2 0 0 0 5.94 8.5c-.44.74-.69 1.5-.83 2.29zm.02 10 1.76-3.77a7.131 7.131 0 0 0 2.38 4.14zM20.65 7l-1.77 3.79a7.02 7.02 0 0 0-2.38-4.15zm-.01 10-4.14.36c.59-.51 1.12-1.14 1.54-1.86.42-.73.69-1.5.83-2.29zM12 22l-2.41-3.44c.74.27 1.55.44 2.41.44.82 0 1.63-.17 2.37-.44z"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: dark)" data-md-color-scheme="slate" data-md-color-primary="indigo" data-md-color-accent="deep-purple"  aria-label="切换亮色模式"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="切换亮色模式" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="m17.75 4.09-2.53 1.94.91 3.06-2.63-1.81-2.63 1.81.91-3.06-2.53-1.94L12.44 4l1.06-3 1.06 3zm3.5 6.91-1.64 1.25.59 1.98-1.7-1.17-1.7 1.17.59-1.98L15.75 11l2.06-.05L18.5 9l.69 1.95zm-2.28 4.95c.83-.08 1.72 1.1 1.19 1.85-.32.45-.66.87-1.08 1.27C15.17 23 8.84 23 4.94 19.07c-3.91-3.9-3.91-10.24 0-14.14.4-.4.82-.76 1.27-1.08.75-.53 1.93.36 1.85 1.19-.27 2.86.69 5.83 2.89 8.02a9.96 9.96 0 0 0 8.02 2.89m-1.64 2.02a12.08 12.08 0 0 1-7.8-3.47c-2.17-2.19-3.33-5-3.49-7.82-2.81 3.14-2.7 7.96.31 10.98 3.02 3.01 7.84 3.12 10.98.31"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    <a class="md-header__button md-icon pn-header-search" href="../../../search/" aria-label="搜论文" title="搜论文 (按 / 快捷搜索)">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+      <span class="pn-header-search__label">搜论文</span>
+      <kbd class="pn-header-search__kbd" aria-hidden="true">/</kbd>
+    </a>
+    
+      <div class="md-header__source">
+        <a href="https://github.com/zhaoyang97/Paper-Notes" title="前往仓库" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    Star on GitHub
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+            
+
+<nav class="md-tabs" aria-label="标签" data-md-component="tabs" data-nosnippet>
+  <div class="md-grid">
+    <ul class="md-tabs__list">
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../EMNLP2026/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  📄 EMNLP2026
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../../.." class="md-tabs__link">
+        
+  
+  
+    
+  
+  🏠 首页
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../AAAI2027/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  🤖 AAAI2027
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../CVPR2026/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  📷 CVPR2026
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../ICLR2026/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  🔬 ICLR2026
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../ECCV2026/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  🎞️ ECCV2026
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../ACL2026/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  💬 ACL2026
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../ICML2026/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  🧪 ICML2026
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../AAAI2026/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  🤖 AAAI2026
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../NeurIPS2025/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  🧠 NeurIPS2025
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../ICCV2025/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  📹 ICCV2025
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../ICML2025/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  🧪 ICML2025
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../ACL2025/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  💬 ACL2025
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../CVPR2025/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  📷 CVPR2025
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../ECCV2024/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  🎞️ ECCV2024
+
+        </a>
+      </li>
+    
+  
+
+      
+    </ul>
+  </div>
+</nav>
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+  
+    
+    
+    <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" data-nosnippet >
+      <div class="md-sidebar__scrollwrap">
+        <div class="md-sidebar__inner">
+          
+
+
+  
+
+
+<nav class="md-nav md-nav--primary md-nav--lifted" aria-label="导航栏" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="../../.." title="📚 AI Paper Notes" class="md-nav__button md-logo" aria-label="📚 AI Paper Notes" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 21.5c-1.35-.85-3.8-1.5-5.5-1.5-1.65 0-3.35.3-4.75 1.05-.1.05-.15.05-.25.05-.25 0-.5-.25-.5-.5V6c.6-.45 1.25-.75 2-1 1.11-.35 2.33-.5 3.5-.5 1.95 0 4.05.4 5.5 1.5 1.45-1.1 3.55-1.5 5.5-1.5 1.17 0 2.39.15 3.5.5.75.25 1.4.55 2 1v14.6c0 .25-.25.5-.5.5-.1 0-.15 0-.25-.05-1.4-.75-3.1-1.05-4.75-1.05-1.7 0-4.15.65-5.5 1.5M12 8v11.5c1.35-.85 3.8-1.5 5.5-1.5 1.2 0 2.4.15 3.5.5V7c-1.1-.35-2.3-.5-3.5-.5-1.7 0-4.15.65-5.5 1.5m1 3.5c1.11-.68 2.6-1 4.5-1 .91 0 1.76.09 2.5.28V9.23c-.87-.15-1.71-.23-2.5-.23q-2.655 0-4.5.84zm4.5.17c-1.71 0-3.21.26-4.5.79v1.69c1.11-.65 2.6-.99 4.5-.99 1.04 0 1.88.08 2.5.24v-1.5c-.87-.16-1.71-.23-2.5-.23m2.5 2.9c-.87-.16-1.71-.24-2.5-.24-1.83 0-3.33.27-4.5.8v1.69c1.11-.66 2.6-.99 4.5-.99 1.04 0 1.88.08 2.5.24z"/></svg>
+
+    </a>
+    📚 AI Paper Notes
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/zhaoyang97/Paper-Notes" title="前往仓库" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    Star on GitHub
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../EMNLP2026/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    📄 EMNLP2026
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../.." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    🏠 首页
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../AAAI2027/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    🤖 AAAI2027
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../CVPR2026/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    📷 CVPR2026
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../ICLR2026/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    🔬 ICLR2026
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../ECCV2026/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    🎞️ ECCV2026
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../ACL2026/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    💬 ACL2026
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../ICML2026/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    🧪 ICML2026
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../AAAI2026/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    🤖 AAAI2026
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../NeurIPS2025/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    🧠 NeurIPS2025
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../ICCV2025/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    📹 ICCV2025
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../ICML2025/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    🧪 ICML2025
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../ACL2025/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    💬 ACL2025
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../CVPR2025/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    📷 CVPR2025
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../ECCV2024/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    🎞️ ECCV2024
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+        </div>
+      </div>
+    </div>
+  
+  
+    
+    
+    <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" data-nosnippet >
+      <div class="md-sidebar__scrollwrap">
+        <div class="md-sidebar__inner">
+          
+
+<nav class="md-nav md-nav--secondary" aria-label="目录">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      目录
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#_1" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        一句话总结
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_2" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        研究背景与动机
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_3" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        方法详解
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_7" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        实验关键数据
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_11" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        亮点与洞察
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_12" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        局限与展望
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_13" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        相关工作与启发
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_14" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        评分
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_15" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        相关论文
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+        </div>
+      </div>
+    </div>
+  
+
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+
+  
+  
+  
+  
+<aside class="paper-seo-summary" aria-label="论文摘要">
+  <p class="paper-seo-summary__desc">[NeurIPS 2026][Transformer] 本文发现循环 Transformer 在简单算法任务中长度外推的极高方差源于训练序列长度与循环次数的伪相关，提出在训练阶段引入随机循环深度与基于强化学习的自适应停止（RL-Halting），将停止时机视为训练期归纳偏置，显著抑制了分布外预测震荡并提升了准确率与稳定性的权衡边界。</p>
+  
+  <p class="paper-seo-summary__tags">标签：NeurIPS 2026 · Transformer · 长度泛化 · 随机停止策略 · 强化学习停止准则 · 外推稳定性</p>
+  
+</aside>
+  
+
+
+                  
+
+  <nav class="md-tags" >
+    
+      
+      
+      
+      
+        <span class="md-tag">NeurIPS 2026</span>
+      
+    
+      
+      
+      
+      
+        <span class="md-tag">Transformer</span>
+      
+    
+      
+      
+      
+      
+        <span class="md-tag">长度泛化</span>
+      
+    
+      
+      
+      
+      
+        <span class="md-tag">随机停止策略</span>
+      
+    
+      
+      
+      
+      
+        <span class="md-tag">强化学习停止准则</span>
+      
+    
+      
+      
+      
+      
+        <span class="md-tag">外推稳定性</span>
+      
+    
+  </nav>
+
+
+  
+  
+
+
+<h1 id="stabilizing-extrapolation-in-looped-transformers-via-learned-stochastic-stopping">Stabilizing Extrapolation in Looped Transformers via Learned Stochastic Stopping<a class="headerlink" href="#stabilizing-extrapolation-in-looped-transformers-via-learned-stochastic-stopping" title="Permanent link">&para;</a></h1>
+<p><strong>会议</strong>: NeurIPS 2026<br />
+<strong>arXiv</strong>: <a href="https://arxiv.org/abs/2606.29983">2606.29983</a><br />
+<strong>代码</strong>: <a href="https://github.com/Hsun-Yu/looped_stopping">https://github.com/Hsun-Yu/looped_stopping</a><br />
+<strong>领域</strong>: Reasoning<br />
+<strong>关键词</strong>: 循环Transformer、长度泛化、随机停止策略、强化学习停止准则、外推稳定性  </p>
+<h2 id="_1">一句话总结<a class="headerlink" href="#_1" title="Permanent link">&para;</a></h2>
+<p>本文发现循环 Transformer 在简单算法任务中长度外推的极高方差源于训练序列长度与循环次数的伪相关，提出在训练阶段引入随机循环深度与基于强化学习的自适应停止（RL-Halting），将停止时机视为训练期归纳偏置，显著抑制了分布外预测震荡并提升了准确率与稳定性的权衡边界。</p>
+<h2 id="_2">研究背景与动机<a class="headerlink" href="#_2" title="Permanent link">&para;</a></h2>
+<p>循环 Transformer（Looped Transformers）通过在深度方向重复复用相同的 Transformer 模块，在保持参数量固定的同时动态扩展计算图深度，天然契合多位数加法、Dyck 括号匹配、路径规划等可复用迭代算法任务。理论上，只要增加推理时的循环迭代次数，模型即可覆盖超出训练长度的更长输入；然而在实践中，这种长度泛化与外推能力极其脆弱。研究人员频繁观察到：即便在训练集内（In-Distribution, ID）具有近乎一致的高准确率，不同随机种子的模型在分布外（Out-of-Distribution, OOD）表现上却呈现巨大方差——部分模型能平滑外推至远超训练长度的样本，而另一些模型刚脱离训练长度便迅速崩溃。</p>
+<p>这种脆弱性的根源在于传统训练方式所制造的伪相关与计算轨迹选择问题。现有的循环模型训练多采用确定性停止调度（Deterministic Schedule），例如固定循环步数 <span class="arithmatex">\(K=20\)</span> 或与输入长度严格绑定的长度匹配调度 <span class="arithmatex">\(K=n\)</span>。在确定性监督下，模型在每次更新中仅在预先指定的单一切面接受监督，导致参数优化严重依附于该特定深度；更严重的是，算法任务中输入长度与循环次数之间形成了虚假锁定，网络无法形成在不同迭代步数下一致稳定的收敛轨迹。因此，循环结构并不天然赋予可靠的外推归纳偏置，反而引入了轨迹选择的严峻挑战：梯度下降容易收敛到仅在局部切面成立、但脱离该步数就剧烈震荡的退化解。</p>
+<p>针对该痛点，本文提出不应仅将“何时停止”视为推理阶段的算力分配机制，而应将其视为训练阶段决定模型收敛轨迹的核心正则手段。与其在确定性单点施加监督，不如通过暴露局部邻域循环步数来消除对单一深度的病态敏感度，进而进一步通过任务损失引导的强化学习来学习自适应随机分布。<strong>核心 idea：将停止调度重构为训练期的随机正则机制，通过单样本单次采样的随机循环深度（及由任务负损失驱动的 RL-Halting 策略梯度）迫使隐状态在不同迭代步间保持表征一致并平滑梯度残差，从根本上收敛分布外方差并拓宽推理稳定区间。</strong></p>
+<h2 id="_3">方法详解<a class="headerlink" href="#_3" title="Permanent link">&para;</a></h2>
+<h3 id="_4">整体框架<a class="headerlink" href="#_4" title="Permanent link">&para;</a></h3>
+<p>模型以长度为 <span class="arithmatex">\(m\)</span> 的符号序列 <span class="arithmatex">\(x\)</span> 为输入，通过嵌入层获得初始状态 <span class="arithmatex">\(H^{(0)} = E(x) \in \mathbb{R}^{m \times d}\)</span>。模型维护单一共享的 3 层 Transformer 模块 <span class="arithmatex">\(\mathrm{Block}_{\theta}\)</span>，在每个循环步 <span class="arithmatex">\(t = 1, \dots, K\)</span> 中执行带输入注入（Input Injection）的循环迭代更新：
+$<span class="arithmatex">\(H^{(t)} = \mathrm{Block}_{\theta}(H^{(t-1)} + H^{(0)})\)</span>$
+在训练阶段，算法不再将循环总步数 <span class="arithmatex">\(K\)</span> 限制为常量或确定性长度函数，而是根据停止策略 <span class="arithmatex">\(\pi_{\mathrm{stop}}(K \mid x)\)</span> 为每个样本独立采样一个随机停止步数 <span class="arithmatex">\(\tau\)</span>。前向传播展开至该批次所需步数后，仅在每个样本采样的深度 <span class="arithmatex">\(\tau\)</span> 处施加单点任务交叉熵监督 <span class="arithmatex">\(\ell(\theta; x, y, \tau) = \mathrm{CE}(\hat{y}_{\tau}(x), y)\)</span>。模型支持启发式均匀局部窗口随机化，亦可通过附加的轻量停止头与策略梯度端到端学习自适应停止分布 <span class="arithmatex">\(\pi_{\mathrm{stop}, \phi}\)</span>。</p>
+<pre class="mermaid"><code>%%{init: {'flowchart': {'rankSpacing': 24, 'nodeSpacing': 28, 'padding': 6, 'wrappingWidth': 400}}}%%
+flowchart TD
+    In["输入序列 x 与嵌入状态 H(0)"] --&gt; Loop["循环Transformer前向迭代&lt;br/&gt;输入注入: H(t) = Block(H(t-1) + H(0))"]
+    Loop --&gt; StopCond{"训练停止调度策略"}
+    StopCond --&gt;|手制随机调度| RandWin["局部窗口采样&lt;br/&gt;K = clip(n + Δ, 1, Tmax)"]
+    StopCond --&gt;|自适应停止| RLHead["RL-Halting 危险率网络&lt;br/&gt;rt = σ(q_ϕ(ht)), ht = Pool(H(t))"]
+    RLHead --&gt; SampleTau["采样单一切面深度 τ ~ π_stop,ϕ"]
+    RandWin --&gt; SingleSup["单切面单点监督&lt;br/&gt;ℓ(θ) = CE(y_hat_τ, y)"]
+    SampleTau --&gt; SingleSup
+    SingleSup --&gt; DualOpt["解耦反向传播&lt;br/&gt;主网络梯度 ∇_θ ℓ + 停止头 REINFORCE ∇_ϕ J"]</code></pre>
+<h3 id="_5">关键设计<a class="headerlink" href="#_5" title="Permanent link">&para;</a></h3>
+<p><strong>1. 采样深度随机调度：以期望梯度平滑打破单一深度依赖</strong></p>
+<p>传统的确定性调度 <span class="arithmatex">\(K=n\)</span> 或 <span class="arithmatex">\(K=c\)</span> 迫使模型在固定的循环深度拟合目标，导致网络学习到依赖特定深度的特异性梯度残差。针对这一问题，本文设计了局部窗口随机化调度：对于长度为 <span class="arithmatex">\(n\)</span> 的输入，采样偏移量 <span class="arithmatex">\(\Delta \sim \mathrm{Unif}\{-w, \dots, w\}\)</span>，实际训练深度设定为 <span class="arithmatex">\(K = \mathrm{clip}(n + \Delta, 1, T_{\max})\)</span>。尽管每个 SGD 步仅在单个采样深度 <span class="arithmatex">\(\tau\)</span> 处进行反向传播，但在期望意义下，优化目标等价于邻域深度的平均损失 <span class="arithmatex">\(J_w(\theta; z) = \frac{1}{|S_w(x)|} \sum_{k \in S_w(x)} L_k(\theta; z)\)</span>。</p>
+<p>若将深度 <span class="arithmatex">\(k\)</span> 的梯度分解为跨深度共享方向 <span class="arithmatex">\(\bar{G}\)</span> 与深度特异残差 <span class="arithmatex">\(\xi_k\)</span>（满足 <span class="arithmatex">\(\|\xi_k\|^2 \le B^2\)</span> 及跨深度弱对齐 <span class="arithmatex">\(\langle \xi_i, \xi_j \rangle \le \rho B^2\)</span>），则采样深度调度能有效抑制残差分量。数学推导表明其期望梯度与共享分量的误差上界满足：
+$<span class="arithmatex">\(\|G_\pi(\theta; z) - \bar{G}(\theta; z)\|^2 \le B^2 \left( \rho + \frac{1-\rho}{m} \right)\)</span>$
+其中 <span class="arithmatex">\(m = |S_w(x)|\)</span> 为采样窗口大小。通过增大局部窗口，跨深度的特异扰动被统计平均抵消，有效阻断了模型对特定循环步数的脆弱过拟合。</p>
+<p><strong>2. RL-Halting 自适应停止：负任务损失驱动的策略梯度学习</strong></p>
+<p>启发式均匀窗口随机化虽能降低方差，但其均匀分布与任务复杂度无关，无法根据具体样本动态分配算力。为此，本文提出了自适应随机停止机制 RL-Halting。在每个循环步 <span class="arithmatex">\(t\)</span>，模型对隐状态执行均值池化得到汇总向量 <span class="arithmatex">\(h_t = \mathrm{Pool}(H^{(t)})\)</span>，并通过由单层线性层构成的轻量停止头 <span class="arithmatex">\(q_\phi\)</span> 预测该步的停止危险率（hazard）<span class="arithmatex">\(r_t = \sigma(q_\phi(h_t))\)</span>。由此在时间范围 <span class="arithmatex">\(1 \le t &lt; T_{\max}\)</span> 内诱导出累积停止概率分布：
+$<span class="arithmatex">\(\pi_{\mathrm{stop}, \phi}(\tau = t \mid x) = r_t \prod_{i=1}^{t-1} (1 - r_i)\)</span>$
+剩余概率质量全部分配给最大截止步数 <span class="arithmatex">\(T_{\max}\)</span>。训练时为每个样本按该分布采样单一切面深度 <span class="arithmatex">\(\tau \sim \pi_{\mathrm{stop}, \phi}(\cdot \mid x)\)</span>，以任务负损失作为强化学习奖励 <span class="arithmatex">\(R(x, y, \tau) = -\ell(\theta; x, y, \tau)\)</span>，采用带滑动平均基线 <span class="arithmatex">\(b\)</span> 的 REINFORCE 算法与探索熵正则化更新停止头参数 <span class="arithmatex">\(\phi\)</span>：
+$<span class="arithmatex">\(\mathcal{L}_{\mathrm{halt}}(\phi) = -\mathrm{sg}(R - b) \log \pi_{\mathrm{stop}, \phi}(\tau \mid x) - \lambda_{\mathrm{ent}} \mathcal{H}(\pi_{\mathrm{stop}, \phi}(\cdot \mid x))\)</span>$
+为防止特征污染，送入停止头的池化隐状态 <span class="arithmatex">\(h_t\)</span> 经过截断梯度（detach）处理，确保停止头策略优化不干扰 Transformer 主干参数 <span class="arithmatex">\(\theta\)</span> 的正常梯度更新。</p>
+<p><strong>3. 循环表征一致性：约束推理期翻转率与平坦吸引子</strong></p>
+<p>模型在推理阶段面临循环次数选择困境，若相邻步数的输出频繁震荡，策略准确率将不可避免大幅落后于预言机（Oracle）准确率。随机多深度监督在理论上构筑了强烈的循环表征一致性先验：假设任务存在最优目标表征 <span class="arithmatex">\(Z^\star(x)\)</span> 且局部损失具有 Polyak-Łojasiewicz 型下界 <span class="arithmatex">\(L_k(\theta; x, y) \ge \frac{\mu}{2} \|H_k^\theta(x) - Z^\star(x)\|_F^2\)</span>，则当随机调度平均损失满足 <span class="arithmatex">\(J_S(\theta) \le \varepsilon\)</span> 时，任意两步隐状态间差异的期望严格受控：
+$<span class="arithmatex">\(\mathbb{E}_{(x, y) \sim \mathcal{D}} \left[ \frac{1}{|S|^2} \sum_{i, j \in S} \|H_i^\theta(x) - H_j^\theta(x)\|_F^2 \right] \le \frac{8\varepsilon}{\mu}\)</span>$
+该约束促使网络在多步循环中形成渐进稳定的吸引子，不仅极大地拉宽了推理时能够正确解答的循环步数区间，更显著降低了相邻步数间的预测翻转率（Prediction Flip Rate）<span class="arithmatex">\(\Pr_x[\hat{y}_{K+1}(x) \neq \hat{y}_K(x)]\)</span>，将预言机与固定策略之间的泛化落差（Oracle-Policy Gap）大幅压缩至极低水平。</p>
+<h3 id="_6">损失函数 / 训练策略<a class="headerlink" href="#_6" title="Permanent link">&para;</a></h3>
+<p>系统总联合训练损失函数为：
+$<span class="arithmatex">\(\mathcal{L}(\theta, \phi) = \mathrm{CE}(\hat{y}_\tau(x), y) - \mathrm{sg}(R - b) \log \pi_{\mathrm{stop}, \phi}(\tau \mid x) - \lambda_{\mathrm{ent}} \mathcal{H}(\pi_{\mathrm{stop}, \phi}(\cdot \mid x))\)</span>$
+其中 <span class="arithmatex">\(\mathrm{sg}(\cdot)\)</span> 为 stop-gradient 算子。
+优化超参数设置：
+- 优化器采用 AdamW，批大小设为 64，共训练 100k 步；
+- 初始学习率设为 <span class="arithmatex">\(10^{-4}\)</span>，并伴随整个训练过程采用余弦衰减（Cosine Schedule）退火至 0；
+- 奖励基线采用滑动平均更新：<span class="arithmatex">\(b \leftarrow 0.9 b + 0.1 \bar{R}\)</span>（<span class="arithmatex">\(\bar{R}\)</span> 为批次平均奖励）；
+- 探索熵正则化系数设定为 <span class="arithmatex">\(\lambda_{\mathrm{ent}} = 0.001\)</span>（消融实验证实过小会导致策略退化坍缩，过大则阻碍自适应收敛）；
+- 训练截断步数 <span class="arithmatex">\(T_{\mathrm{train}} = 20\)</span>，推理截断步数 <span class="arithmatex">\(T_{\mathrm{test}} = 30\)</span>；测试阶段策略评估直接采用最大概率步数 <span class="arithmatex">\(K_\pi(x) = \arg\max_{1 \le t \le T_{\mathrm{test}}} \pi_{\mathrm{stop}, \phi}^{(T_{\mathrm{test}})}(t \mid x)\)</span>。</p>
+<h2 id="_7">实验关键数据<a class="headerlink" href="#_7" title="Permanent link">&para;</a></h2>
+<h3 id="_8">主实验<a class="headerlink" href="#_8" title="Permanent link">&para;</a></h3>
+<p>实验统一在受控长度外推协议下进行：所有模型在长度 <span class="arithmatex">\(n &lt; 20\)</span> 的样本上进行在分布（ID）训练，在长度 <span class="arithmatex">\(n \in \{20, 25, 30, \dots, 60\}\)</span> 上进行分布外（OOD）评估。加法任务上评估 32 个独立随机种子，其余任务各评估 18 个独立随机种子。评估指标包含：OOD 预言机平均准确率（Oracle OOD, %）、达到 <span class="arithmatex">\(\ge 90\%\)</span> 准确率的最远外推前沿长度（Front.@90）、跨种子标准差（Std.，百分点，越低越稳定）以及预言机与策略评估准确率之间的落差（Gap，百分点）。</p>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">任务</th>
+<th style="text-align: left;">训练调度方法</th>
+<th style="text-align: left;">Oracle OOD (%) ↑</th>
+<th style="text-align: left;">Front.@90 ↑</th>
+<th style="text-align: left;">Std. (pp) ↓</th>
+<th style="text-align: left;">Gap (pp) ↓</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><strong>Binary Addition</strong></td>
+<td style="text-align: left;">固定 <span class="arithmatex">\(K=20\)</span></td>
+<td style="text-align: left;">34.2</td>
+<td style="text-align: left;">25</td>
+<td style="text-align: left;">7.4</td>
+<td style="text-align: left;">16.4</td>
+</tr>
+<tr>
+<td style="text-align: left;"></td>
+<td style="text-align: left;">长度匹配 <span class="arithmatex">\(K=n\)</span></td>
+<td style="text-align: left;">22.1</td>
+<td style="text-align: left;">20</td>
+<td style="text-align: left;">9.9</td>
+<td style="text-align: left;">7.8</td>
+</tr>
+<tr>
+<td style="text-align: left;"></td>
+<td style="text-align: left;">随机化 <span class="arithmatex">\(K=n \pm 5\)</span></td>
+<td style="text-align: left;">30.9</td>
+<td style="text-align: left;">25</td>
+<td style="text-align: left;">5.9</td>
+<td style="text-align: left;"><strong>1.3</strong></td>
+</tr>
+<tr>
+<td style="text-align: left;"></td>
+<td style="text-align: left;"><strong>RL-Halting</strong></td>
+<td style="text-align: left;"><strong>45.0</strong></td>
+<td style="text-align: left;"><strong>30</strong></td>
+<td style="text-align: left;"><strong>2.7</strong></td>
+<td style="text-align: left;">5.8</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Dyck-1</strong></td>
+<td style="text-align: left;">固定 <span class="arithmatex">\(K=20\)</span></td>
+<td style="text-align: left;">84.6</td>
+<td style="text-align: left;">30</td>
+<td style="text-align: left;">23.8</td>
+<td style="text-align: left;">32.8</td>
+</tr>
+<tr>
+<td style="text-align: left;"></td>
+<td style="text-align: left;">长度匹配 <span class="arithmatex">\(K=n\)</span></td>
+<td style="text-align: left;">66.6</td>
+<td style="text-align: left;">25</td>
+<td style="text-align: left;">33.3</td>
+<td style="text-align: left;">32.4</td>
+</tr>
+<tr>
+<td style="text-align: left;"></td>
+<td style="text-align: left;">随机化 <span class="arithmatex">\(K=n \pm 5\)</span></td>
+<td style="text-align: left;">88.2</td>
+<td style="text-align: left;">35</td>
+<td style="text-align: left;">18.7</td>
+<td style="text-align: left;"><strong>2.8</strong></td>
+</tr>
+<tr>
+<td style="text-align: left;"></td>
+<td style="text-align: left;"><strong>RL-Halting</strong></td>
+<td style="text-align: left;"><strong>97.5</strong></td>
+<td style="text-align: left;"><strong>60</strong></td>
+<td style="text-align: left;"><strong>3.6</strong></td>
+<td style="text-align: left;">4.3</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Unique Set</strong></td>
+<td style="text-align: left;">固定 <span class="arithmatex">\(K=20\)</span></td>
+<td style="text-align: left;">66.1</td>
+<td style="text-align: left;">20</td>
+<td style="text-align: left;">34.0</td>
+<td style="text-align: left;">41.7</td>
+</tr>
+<tr>
+<td style="text-align: left;"></td>
+<td style="text-align: left;">长度匹配 <span class="arithmatex">\(K=n\)</span></td>
+<td style="text-align: left;">78.5</td>
+<td style="text-align: left;">35</td>
+<td style="text-align: left;">17.5</td>
+<td style="text-align: left;">14.0</td>
+</tr>
+<tr>
+<td style="text-align: left;"></td>
+<td style="text-align: left;">随机化 <span class="arithmatex">\(K=n \pm 5\)</span></td>
+<td style="text-align: left;">73.2</td>
+<td style="text-align: left;">40</td>
+<td style="text-align: left;">9.3</td>
+<td style="text-align: left;"><strong>4.4</strong></td>
+</tr>
+<tr>
+<td style="text-align: left;"></td>
+<td style="text-align: left;"><strong>RL-Halting</strong></td>
+<td style="text-align: left;"><strong>82.8</strong></td>
+<td style="text-align: left;"><strong>40</strong></td>
+<td style="text-align: left;"><strong>3.3</strong></td>
+<td style="text-align: left;">5.3</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Copy</strong></td>
+<td style="text-align: left;">固定 <span class="arithmatex">\(K=20\)</span></td>
+<td style="text-align: left;">62.3</td>
+<td style="text-align: left;">25</td>
+<td style="text-align: left;">27.7</td>
+<td style="text-align: left;">29.3</td>
+</tr>
+<tr>
+<td style="text-align: left;"></td>
+<td style="text-align: left;">长度匹配 <span class="arithmatex">\(K=n\)</span></td>
+<td style="text-align: left;"><strong>68.7</strong></td>
+<td style="text-align: left;"><strong>35</strong></td>
+<td style="text-align: left;">13.2</td>
+<td style="text-align: left;">24.9</td>
+</tr>
+<tr>
+<td style="text-align: left;"></td>
+<td style="text-align: left;">随机化 <span class="arithmatex">\(K=n \pm 5\)</span></td>
+<td style="text-align: left;">55.9</td>
+<td style="text-align: left;">30</td>
+<td style="text-align: left;">8.5</td>
+<td style="text-align: left;"><strong>1.5</strong></td>
+</tr>
+<tr>
+<td style="text-align: left;"></td>
+<td style="text-align: left;"><strong>RL-Halting</strong></td>
+<td style="text-align: left;">43.2</td>
+<td style="text-align: left;">25</td>
+<td style="text-align: left;"><strong>2.7</strong></td>
+<td style="text-align: left;">1.9</td>
+</tr>
+</tbody>
+</table>
+<h3 id="_9">消融实验<a class="headerlink" href="#_9" title="Permanent link">&para;</a></h3>
+<p>论文针对控制变量（固定初始化/数据顺序）、停止策略变体、监督方式（单深度随机采样 vs 确定性多深度平均）以及关键超参数在二进制加法上展开了深度消融分析。</p>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">消融配置 / 机制验证</th>
+<th style="text-align: left;">Oracle OOD (%) ↑</th>
+<th style="text-align: left;">Policy OOD (%) ↑</th>
+<th style="text-align: left;">Std. (pp) ↓</th>
+<th style="text-align: left;">结论与机制说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><strong>基线: 固定深度 <span class="arithmatex">\(K=20\)</span></strong></td>
+<td style="text-align: left;">34.2</td>
+<td style="text-align: left;">17.8</td>
+<td style="text-align: left;">7.4</td>
+<td style="text-align: left;">确定性监督方差大，Gap 高达 16.4 pp</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>固定算力随机: <span class="arithmatex">\(K=20 \pm 5\)</span></strong></td>
+<td style="text-align: left;">34.2</td>
+<td style="text-align: left;">-</td>
+<td style="text-align: left;">4.7</td>
+<td style="text-align: left;">均值不变但方差从 7.4 降至 4.7，证明随机化普适性</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>PonderNet 概率加权损失</strong></td>
+<td style="text-align: left;">29.4</td>
+<td style="text-align: left;">-</td>
+<td style="text-align: left;">15.1</td>
+<td style="text-align: left;">易发生确定性坍缩，训练方差极高</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>多深度确定性平均监督</strong></td>
+<td style="text-align: left;">27.6</td>
+<td style="text-align: left;">26.2</td>
+<td style="text-align: left;"><strong>3.9</strong></td>
+<td style="text-align: left;">显示平均梯度可直接压降方差，证明非采样偶发效应</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>单深度随机采样 (<span class="arithmatex">\(K=n \pm 5\)</span>)</strong></td>
+<td style="text-align: left;">30.9</td>
+<td style="text-align: left;">29.6</td>
+<td style="text-align: left;">5.9</td>
+<td style="text-align: left;">保持梯度平均的同时带来隐式正则化，准确率高 3.3%</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>RL-Halt (<span class="arithmatex">\(\lambda_{\mathrm{ent}}=0\)</span>)</strong></td>
+<td style="text-align: left;">12.51</td>
+<td style="text-align: left;">-</td>
+<td style="text-align: left;">-</td>
+<td style="text-align: left;">缺乏熵正则导致策略迅速坍缩至极浅步数</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>RL-Halt (<span class="arithmatex">\(\lambda_{\mathrm{ent}}=0.001\)</span>, 默认)</strong></td>
+<td style="text-align: left;"><strong>45.00</strong></td>
+<td style="text-align: left;"><strong>39.2</strong></td>
+<td style="text-align: left;"><strong>2.7</strong></td>
+<td style="text-align: left;">保持自适应性的同时维持适度探索，达最优综合权衡</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>RL-Halt (<span class="arithmatex">\(\lambda_{\mathrm{ent}}=0.1\)</span>)</strong></td>
+<td style="text-align: left;">31.35</td>
+<td style="text-align: left;">-</td>
+<td style="text-align: left;">-</td>
+<td style="text-align: left;">强熵约束迫使分布过度均匀，破坏长步数针对性收敛</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>RL-Halt (<span class="arithmatex">\(T_{\max}=5\)</span>)</strong></td>
+<td style="text-align: left;">26.26</td>
+<td style="text-align: left;">-</td>
+<td style="text-align: left;">-</td>
+<td style="text-align: left;">训练深度受限，无法覆盖复杂进位计算</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>RL-Halt (<span class="arithmatex">\(T_{\max}=10\)</span>)</strong></td>
+<td style="text-align: left;">48.70</td>
+<td style="text-align: left;">-</td>
+<td style="text-align: left;">-</td>
+<td style="text-align: left;">短步数预算下外推表现优异，算力性价比极高</td>
+</tr>
+</tbody>
+</table>
+<h3 id="_10">关键发现<a class="headerlink" href="#_10" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>随机停止有效压降方差但并不等价于单调增益</strong>：在二进制加法中，从确定性 <span class="arithmatex">\(K=n\)</span> 切换至 <span class="arithmatex">\(K=n \pm 5\)</span> 使跨种子方差从 9.9 骤降至 5.9；但在 Copy 任务中，随机化虽将方差压降至 2.7，但 Oracle 准确率反而由 68.7% 掉至 43.2%。这表明稳定性与外推最优解并非同一维度，稳定化可能锁死在一个次优的计算轨迹上。</li>
+<li><strong>PonderNet 式加权损失存在严重的自强化坍缩风险</strong>：PonderNet 将所有深度的损失按停止概率加权求和，早期训练批次赋予某深度微小的概率优势，便会导致该深度获得更大的反向传播权重，进而自我强化坍缩为单一极度确定性浅层策略（方差高达 15.1 pp）。相反，RL-Halting 坚持“单点采样监督 + REINFORCE 更新”，成功绕开了权重自强化陷阱。</li>
+<li><strong>训练开销几乎与确定性模型持平</strong>：批处理实现中，前向展开步数取决于当前批次内样本采样的最大深度 <span class="arithmatex">\(\max_i K_i\)</span>。在 batch size 64 下，RL-Halting 平均每步消耗 20.00 次模块前向评估，仅比 <span class="arithmatex">\(K=n\)</span>（18.97 次）多 5.4%，与 <span class="arithmatex">\(K=n \pm 5\)</span>（19.99 次）相当；在 50k 步壁钟时间对比中，所有方案耗时均在 2.5 小时左右（差距在 10 分钟内）。</li>
+</ul>
+<h2 id="_11">亮点与洞察<a class="headerlink" href="#_11" title="Permanent link">&para;</a></h2>
+<ul>
+<li><strong>将停止机制从推理侧算力分配前移为训练期归纳偏置</strong>：过去文献几乎全部将早停或自适应停止（如 ACT、PonderNet）作为推理阶段节省 FLOPs 的工具，本文深刻揭示了循环深度在训练时对梯度几何的重塑效应，提出了停止调度决定模型“学到哪条解题轨迹”的核心命题。</li>
+<li><strong>单样本单切面采样监督配合 REINFORCE 的极简设计</strong>：不依赖昂贵的跨深度全展开损失累加，仅在单个采样深度进行常规反向传播，将停止头与主干网络梯度更新彻底解耦，既杜绝了梯度污染，又以微乎其微的算力代价实现了策略自适应。</li>
+<li><strong>梯度残差平均与表征一致性的双重理论视角</strong>：不仅通过实验验证现象，更从优化几何（弱对齐残差相消）与隐空间动力学（吸引子收敛）两个正交视角建立了严谨的 toy 分析，为循环网络的动力学分析提供了清晰的理论抓手。</li>
+</ul>
+<h2 id="_12">局限与展望<a class="headerlink" href="#_12" title="Permanent link">&para;</a></h2>
+<ul>
+<li><strong>任务范畴局限于合成符号算法</strong>：实验集中于二进制加法、括号匹配和数组拷贝等小规模算法任务，虽然能干净地隔离控制变量，但尚未在大语言模型的大规模预训练和复杂自然语言多步推理（如 GSM8k、MATH、代码生成）中验证有效性。</li>
+<li><strong>稳定化可能固化次优解（Stability-Optimality Mismatch）</strong>：在 Copy 等任务中，随机化机制虽然将跨种子方差压缩至最低，却牺牲了极限外推能力。如何设计兼顾稳定性与最大外推容量的正则目标仍属开放课题。</li>
+<li><strong>未来方向</strong>：探索与深层架构稳定性（如 Deep Equilibrium Models 的谱半径正则化或路径独立性）的结合，并将自适应随机停止机制向 Looped LM 潜在思维空间推理方向扩展。</li>
+</ul>
+<h2 id="_13">相关工作与启发<a class="headerlink" href="#_13" title="Permanent link">&para;</a></h2>
+<ul>
+<li><strong>vs Looped Transformers (Fan et al., 2024)</strong>: Fan 等人证实了循环架构在算术任务上具有蕴含外推能力的表达潜质，但严重依赖人工设定的确定性长度匹配调度（<span class="arithmatex">\(K=n\)</span>）；本文揭示了该确定性调度的严重不稳定性（极高 OOD 方差与脆弱的翻转率），并以随机停止机制彻底修复了这一缺陷。</li>
+<li><strong>vs PonderNet (Banino et al., 2021) &amp; ACT (Graves, 2017)</strong>: PonderNet 采用全深度概率加权损失求和更新网络，在循环网络外推中易陷入确定性浅层坍缩；本文提出的 RL-Halting 采用单采样深度切面监督与基于强化学习奖励的停止头解耦更新，在分布外展现出远超前者的方差控制能力。</li>
+<li><strong>vs 随机网络深度 (Stochastic Depth &amp; LayerDrop)</strong>: 传统随机深度随机跳过前馈残差块以防止过拟合，而本文探索的是循环共享权重的展开深度随机切面，本质上是沿计算展开维度对参数解空间轨迹施加平滑正则。</li>
+</ul>
+<h2 id="_14">评分<a class="headerlink" href="#_14" title="Permanent link">&para;</a></h2>
+<ul>
+<li>新颖性: ⭐⭐⭐⭐ [重新诠释了循环停止策略的训练期正则属性，打破了仅在推理期讨论自适应算力的思维惯性]</li>
+<li>实验充分度: ⭐⭐⭐⭐⭐ [跨多任务多达 32 个随机种子，涵盖确定性多深度干预、梯度残差分析及详尽的方差消融]</li>
+<li>写作质量: ⭐⭐⭐⭐⭐ [逻辑层层递进，动机与理论机制阐述透彻，图表指标设计极具诊断说服力]</li>
+<li>价值: ⭐⭐⭐⭐ [为循环大模型、潜在状态推理及循环架构的长度外推训练提供了至关重要的正则化指导]</li>
+</ul>
+<!-- RELATED:START -->
+
+<div class="related-papers">
+<h2 id="_15">相关论文<a class="headerlink" href="#_15" title="Permanent link">&para;</a></h2>
+<ul>
+<li><a href="https://papernotes.org/NeurIPS2026/generative_models/stop_the_sampler_classifier-based_adaptive_stopping_for_sampling_kernels/">[NeurIPS 2026] Stop the Sampler! Classifier-Based Adaptive Stopping for Sampling Kernels</a></li>
+<li><a href="../../physics/rigidformer_learning_rigid_dynamics_using_transformers/">[NeurIPS 2026] RigidFormer: Learning Rigid Dynamics using Transformers</a></li>
+<li><a href="https://papernotes.org/NeurIPS2026/interpretability/predictive_geometry_of_hidden_trajectories_in_transformers/">[NeurIPS 2026] Predictive Geometry of Hidden Trajectories in Transformers</a></li>
+<li><a href="../../generative_models/strong_stochastic_flow_maps/">[NeurIPS 2026] Strong Stochastic Flow Maps</a></li>
+<li><a href="https://papernotes.org/NeurIPS2026/model_compression/vit-adala_adapting_vision_transformers_with_linear_attention/">[NeurIPS 2026] ViT-AdaLA: Adapting Vision Transformers with Linear Attention</a></li>
+</ul>
+</div>
+<!-- RELATED:END -->
+
+
+
+
+
+
+
+  
+  
+
+
+
+
+
+
+                
+
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  回到页面顶部
+</button>
+        
+      </main>
+      
+        
+<footer class="md-footer" data-nosnippet>
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      
+<div class="md-copyright personal-attribution">
+  
+  <div class="personal-attribution__original">✨本站笔记由 AI 辅助生成，仅供学术参考，如有错误欢迎指正</div>
+  
+  <div class="personal-attribution__row">
+    <span class="personal-attribution__label">内容来源</span>
+    <span>基于 <a href="https://github.com/zhaoyang97/Paper-Notes">Paper-Notes · zhaoyang97</a></span>
+    <span class="personal-attribution__divider" aria-hidden="true">·</span>
+    <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/">CC BY-NC-SA 4.0</a>
+    <span class="personal-attribution__divider" aria-hidden="true">·</span>
+    <a href="../../../MyNotes/about/">版权与来源说明</a>
+  </div>
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+      <div class="md-progress" data-md-component="progress" role="progressbar"></div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "../../..", "features": ["navigation.instant", "navigation.instant.progress", "navigation.tabs", "navigation.sections", "navigation.indexes", "navigation.top", "navigation.prune", "content.code.copy", "toc.follow"], "search": "../../../assets/javascripts/workers/search.2c215733.min.js", "tags": null, "translations": {"clipboard.copied": "\u5df2\u590d\u5236", "clipboard.copy": "\u590d\u5236", "search.result.more.one": "\u5728\u8be5\u9875\u4e0a\u8fd8\u6709 1 \u4e2a\u7b26\u5408\u6761\u4ef6\u7684\u7ed3\u679c", "search.result.more.other": "\u5728\u8be5\u9875\u4e0a\u8fd8\u6709 # \u4e2a\u7b26\u5408\u6761\u4ef6\u7684\u7ed3\u679c", "search.result.none": "\u6ca1\u6709\u627e\u5230\u7b26\u5408\u6761\u4ef6\u7684\u7ed3\u679c", "search.result.one": "\u627e\u5230 1 \u4e2a\u7b26\u5408\u6761\u4ef6\u7684\u7ed3\u679c", "search.result.other": "# \u4e2a\u7b26\u5408\u6761\u4ef6\u7684\u7ed3\u679c", "search.result.placeholder": "\u952e\u5165\u4ee5\u5f00\u59cb\u641c\u7d22", "search.result.term.missing": "\u7f3a\u5c11", "select.version": "\u9009\u62e9\u5f53\u524d\u7248\u672c"}, "version": null}</script>
+    
+    
+
+      <script src="../../../assets/javascripts/bundle.d7400e89.min.js"></script>
+      
+        <script src="../../../javascripts/title-link.js"></script>
+      
+        <script src="../../../javascripts/mathjax.js"></script>
+      
+        <script src="https://unpkg.com/mathjax@3.2.2/es5/tex-mml-chtml.js"></script>
+      
+        <script src="../../../javascripts/search-page.js"></script>
+      
+    
+
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/mathjax/3.2.2/es5/tex-mml-chtml.min.js"></script>
+
+
+  </body>
+</html>

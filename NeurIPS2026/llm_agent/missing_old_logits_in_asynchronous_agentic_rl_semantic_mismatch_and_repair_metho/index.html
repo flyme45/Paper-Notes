@@ -1,0 +1,2547 @@
+
+<!doctype html>
+<html lang="zh" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="[NeurIPS 2026][LLM Agent][Asynchronous RL] 针对异构异步大语言模型智能体强化学习中因延迟更新与部分采样丢失历史训练侧 Logits（Missing Old Logits）导致解耦异策修正语义失效的问题，本文系统揭示了插值代理策略的重参数化本质，对比了三种精确恢复历史 Logits 的系统架构权衡，并提出了基于失配感知衰减与自动重置的轻量修订版 PPO-EWMA 算法。">
+      
+      
+      
+        <link rel="canonical" href="https://flyme45.github.io/Paper-Notes/NeurIPS2026/llm_agent/missing_old_logits_in_asynchronous_agentic_rl_semantic_mismatch_and_repair_metho/">
+      
+      
+      
+      
+        
+      
+      
+      <link rel="icon" href="../../../assets/favicon.svg">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.7.7">
+    
+    
+
+  <title>[论文解读] Missing Old Logits in Asynchronous Agentic RL: Semantic Mismatch and Repair Methods for Off-Policy Correction</title>
+
+    
+      <link rel="stylesheet" href="../../../assets/stylesheets/main.ec1eaa64.min.css">
+      
+        
+        <link rel="stylesheet" href="../../../assets/stylesheets/palette.ab4e12ef.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+    
+    
+      <link rel="stylesheet" href="../../../stylesheets/personal-attribution.css">
+    
+      <link rel="stylesheet" href="../../../stylesheets/extra.css">
+    
+    <script>__md_scope=new URL("../../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+
+<meta name="msvalidate.01" content="114D58B390D11BE882DB17E9BF9BF2F2" />
+
+
+
+
+<script data-site-url="https://flyme45.github.io/Paper-Notes/"
+        data-analytics-token="addbd9c7107a490092d47711a630688f">
+(function() {
+  var analyticsConfig = document.currentScript.dataset;
+  var canonicalHost = new URL(analyticsConfig.siteUrl).hostname;
+  if (window.location.hostname !== canonicalHost) return;
+
+  var beacon = document.createElement('script');
+  beacon.src = 'https://static.cloudflareinsights.com/beacon.min.js';
+  beacon.dataset.cfBeacon = JSON.stringify({
+    token: analyticsConfig.analyticsToken
+  });
+  document.head.appendChild(beacon);
+})();
+</script>
+
+
+
+<meta name="robots" content="index,follow,max-snippet:180,max-image-preview:large" />
+<meta name="googlebot" content="index,follow,max-snippet:180,max-image-preview:large" />
+
+
+<script>
+(function() {
+  function markChromeNoSnippet() {
+    var selectors = [
+      '.md-header', '.md-tabs', '.md-sidebar', '.md-search',
+      '.md-footer', '.md-source', '.md-top'
+    ];
+    selectors.forEach(function(selector) {
+      document.querySelectorAll(selector).forEach(function(node) {
+        node.setAttribute('data-nosnippet', '');
+      });
+    });
+  }
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', markChromeNoSnippet);
+  } else {
+    markChromeNoSnippet();
+  }
+})();
+</script>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<meta name="keywords" content="NeurIPS 2026, LLM Agent, Asynchronous RL, Agentic RL, Off-Policy Correction, PPO, Training-Inference Discrepancy, Policy Staleness, PPO-EWMA, Old Logits Mismatch" />
+
+
+<meta property="article:tag" content="NeurIPS 2026" />
+
+<meta property="article:tag" content="LLM Agent" />
+
+<meta property="article:tag" content="Asynchronous RL" />
+
+<meta property="article:tag" content="Agentic RL" />
+
+<meta property="article:tag" content="Off-Policy Correction" />
+
+<meta property="article:tag" content="PPO" />
+
+<meta property="article:tag" content="Training-Inference Discrepancy" />
+
+<meta property="article:tag" content="Policy Staleness" />
+
+<meta property="article:tag" content="PPO-EWMA" />
+
+<meta property="article:tag" content="Old Logits Mismatch" />
+
+
+
+
+<!-- OpenGraph & Twitter Card -->
+<meta property="og:site_name" content="📚 AI Paper Notes" />
+<meta property="og:type" content="article" />
+<meta property="og:url" content="https://flyme45.github.io/Paper-Notes/NeurIPS2026/llm_agent/missing_old_logits_in_asynchronous_agentic_rl_semantic_mismatch_and_repair_metho/" />
+<meta property="og:title" content="[论文解读] Missing Old Logits in Asynchronous Agentic RL: Semantic Mismatch and Repair Methods for Off-Policy Correction" />
+<meta property="og:description" content="[NeurIPS 2026][LLM Agent][Asynchronous RL] 针对异构异步大语言模型智能体强化学习中因延迟更新与部分采样丢失历史训练侧 Logits（Missing Old Logits）导致解耦异策修正语义失效的问题，本文系统揭示了插值代理策略的重参数化本质，对比了三种精确恢复历史 Logits 的系统架构权衡，并提出了基于失配感知衰减与自动重置的轻量修订版 PPO-EWMA 算法。" />
+<meta name="twitter:card" content="summary" />
+<meta name="twitter:title" content="[论文解读] Missing Old Logits in Asynchronous Agentic RL: Semantic Mismatch and Repair Methods for Off-Policy Correction" />
+<meta name="twitter:description" content="[NeurIPS 2026][LLM Agent][Asynchronous RL] 针对异构异步大语言模型智能体强化学习中因延迟更新与部分采样丢失历史训练侧 Logits（Missing Old Logits）导致解耦异策修正语义失效的问题，本文系统揭示了插值代理策略的重参数化本质，对比了三种精确恢复历史 Logits 的系统架构权衡，并提出了基于失配感知衰减与自动重置的轻量修订版 PPO-EWMA 算法。" />
+
+
+<!-- JSON-LD: Organization (site-wide entity; referenced by @id elsewhere) -->
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "Organization",
+  "@id": "https://papernotes.org/#organization",
+  "name": "AI Paper Notes",
+  "alternateName": "论文笔记",
+  "url": "https://papernotes.org/",
+  "sameAs": [
+    "https://github.com/zhaoyang97/Paper-Notes",
+    "https://en.papernotes.org/"
+  ]
+}
+</script>
+
+<!-- JSON-LD: ScholarlyArticle (paper page) -->
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "ScholarlyArticle",
+  "name": "[\u8bba\u6587\u89e3\u8bfb] Missing Old Logits in Asynchronous Agentic RL: Semantic Mismatch and Repair Methods for Off-Policy Correction",
+  "headline": "[\u8bba\u6587\u89e3\u8bfb] Missing Old Logits in Asynchronous Agentic RL: Semantic Mismatch and Repair Methods for Off-Policy Correction",
+  "description": "[NeurIPS 2026][LLM Agent][Asynchronous RL] \u9488\u5bf9\u5f02\u6784\u5f02\u6b65\u5927\u8bed\u8a00\u6a21\u578b\u667a\u80fd\u4f53\u5f3a\u5316\u5b66\u4e60\u4e2d\u56e0\u5ef6\u8fdf\u66f4\u65b0\u4e0e\u90e8\u5206\u91c7\u6837\u4e22\u5931\u5386\u53f2\u8bad\u7ec3\u4fa7 Logits\uff08Missing Old Logits\uff09\u5bfc\u81f4\u89e3\u8026\u5f02\u7b56\u4fee\u6b63\u8bed\u4e49\u5931\u6548\u7684\u95ee\u9898\uff0c\u672c\u6587\u7cfb\u7edf\u63ed\u793a\u4e86\u63d2\u503c\u4ee3\u7406\u7b56\u7565\u7684\u91cd\u53c2\u6570\u5316\u672c\u8d28\uff0c\u5bf9\u6bd4\u4e86\u4e09\u79cd\u7cbe\u786e\u6062\u590d\u5386\u53f2 Logits \u7684\u7cfb\u7edf\u67b6\u6784\u6743\u8861\uff0c\u5e76\u63d0\u51fa\u4e86\u57fa\u4e8e\u5931\u914d\u611f\u77e5\u8870\u51cf\u4e0e\u81ea\u52a8\u91cd\u7f6e\u7684\u8f7b\u91cf\u4fee\u8ba2\u7248 PPO-EWMA \u7b97\u6cd5\u3002",
+  "url": "https://flyme45.github.io/Paper-Notes/NeurIPS2026/llm_agent/missing_old_logits_in_asynchronous_agentic_rl_semantic_mismatch_and_repair_metho/",
+  "mainEntityOfPage": "https://flyme45.github.io/Paper-Notes/NeurIPS2026/llm_agent/missing_old_logits_in_asynchronous_agentic_rl_semantic_mismatch_and_repair_metho/",
+  "inLanguage": "zh-CN",
+  "isAccessibleForFree": true,
+  "learningResourceType": "AI paper note",
+  "genre": "论文解读",
+  
+  "keywords": "NeurIPS 2026, LLM Agent, Asynchronous RL, Agentic RL, Off-Policy Correction, PPO, Training-Inference Discrepancy, Policy Staleness, PPO-EWMA, Old Logits Mismatch",
+  "about": [
+    { "@type": "Thing", "name": "NeurIPS 2026" },
+    { "@type": "Thing", "name": "LLM Agent" },
+    { "@type": "Thing", "name": "Asynchronous RL" },
+    { "@type": "Thing", "name": "Agentic RL" },
+    { "@type": "Thing", "name": "Off-Policy Correction" },
+    { "@type": "Thing", "name": "PPO" },
+    { "@type": "Thing", "name": "Training-Inference Discrepancy" },
+    { "@type": "Thing", "name": "Policy Staleness" },
+    { "@type": "Thing", "name": "PPO-EWMA" },
+    { "@type": "Thing", "name": "Old Logits Mismatch" }
+  ],
+  
+  "datePublished": "2026-12-12",
+  "dateModified": "2026-12-12",
+  "author": { "@id": "https://papernotes.org/#organization" },
+  "publisher": { "@id": "https://papernotes.org/#organization" }
+}
+</script>
+
+
+<!-- JSON-LD: BreadcrumbList -->
+
+
+
+
+
+
+
+
+
+
+
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "BreadcrumbList",
+  "itemListElement": [
+    {
+      "@type": "ListItem",
+      "position": 1,
+      "name": "AI Paper Notes",
+      "item": "https://flyme45.github.io/Paper-Notes/"
+    },
+    {
+      "@type": "ListItem",
+      "position": 2,
+      "name": "[\u8bba\u6587\u89e3\u8bfb] Missing Old Logits in Asynchronous Agentic RL: Semantic Mismatch and Repair Methods for Off-Policy Correction",
+      "item": "https://flyme45.github.io/Paper-Notes/NeurIPS2026/llm_agent/missing_old_logits_in_asynchronous_agentic_rl_semantic_mismatch_and_repair_metho/"
+    }
+  ]
+}
+</script>
+
+
+
+<script>
+(function() {
+  "use strict";
+  var entities = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", "#39": "'" };
+
+  // The index stores HTML-escaped titles; readers usually paste plain text.
+  function titleKey(value) {
+    return value.replace(/&(amp|lt|gt|quot|apos|#39);/g, function(_, entity) {
+      return entities[entity];
+    }).normalize("NFKC").toLowerCase()
+      .replace(/^\s*\[(?:论文解读|paper note)\]\s*/, "")
+      .replace(/[\u00ad\u200b-\u200d\ufeff]/g, "")
+      .replace(/[\p{P}\s]+/gu, " ").trim();
+  }
+
+  var distinctionKeys = new Set([
+    "oral", "spotlight", "highlight", "sac-highlight", "best-paper",
+    "best-student-paper", "best-paper-runner-up", "best-social-impact-paper",
+    "best-resource-paper", "best-theme-paper", "honorable-mention", "outstanding-paper"
+  ]);
+
+  function distinctionKey(query) {
+    var key = titleKey(query).replace(/ /g, "-");
+    if (key === "honourable-mention") key = "honorable-mention";
+    return distinctionKeys.has(key) ? key : "";
+  }
+
+  window.__pnSearchTitle = { key: titleKey, distinction: distinctionKey };
+})();
+</script>
+
+<script>
+(function() {
+  // ── Bilingual query expansion mapping (中↔英) ──
+  var P = [
+    "上下文学习|in-context learning","持续学习|continual learning","课程学习|curriculum learning",
+    "小样本学习|few-shot learning","零样本|zero-shot","元学习|meta-learning",
+    "模仿学习|imitation learning","主动学习|active learning","自监督学习|self-supervised learning",
+    "多任务学习|multi-task learning","迁移学习|transfer learning","强化学习|reinforcement learning",
+    "对比学习|contrastive learning","知识蒸馏|knowledge distillation","联邦学习|federated learning",
+    "微调|fine-tuning","预训练|pre-training","指令微调|instruction tuning",
+    "合成数据|synthetic data","数据增强|data augmentation",
+    "推理|reasoning","空间推理|spatial reasoning","视觉推理|visual reasoning",
+    "幻觉|hallucination","越狱攻击|jailbreak","对齐|alignment","奖励模型|reward model",
+    "偏好优化|preference optimization","推测解码|speculative decoding","长上下文|long context",
+    "知识编辑|knowledge editing","知识图谱|knowledge graph","代码生成|code generation",
+    "多智能体|multi-agent","具身智能|embodied ai","视觉定位|visual grounding",
+    "文生图|text-to-image","视频生成|video generation","新视角合成|novel view synthesis",
+    "运动生成|motion generation","鲁棒性|robustness","对抗攻击|adversarial attack",
+    "差分隐私|differential privacy","可解释性|interpretability","泛化|generalization",
+    "不确定性|uncertainty","异常检测|anomaly detection","因果推理|causal inference",
+    "基础模型|foundation model","世界模型|world model","扩散模型|diffusion model",
+    "目标检测|object detection","语义分割|semantic segmentation","实例分割|instance segmentation",
+    "图像分割|image segmentation","点云|point cloud","深度估计|depth estimation",
+    "光流|optical flow","姿态估计|pose estimation","图像复原|image restoration",
+    "图像生成|image generation","图像编辑|image editing","超分辨率|super-resolution",
+    "视频理解|video understanding","动作识别|action recognition","视觉问答|visual question answering",
+    "文生视频|text-to-video","语音识别|speech recognition","自动驾驶|autonomous driving",
+    "遥感|remote sensing","医学影像|medical imaging","模型压缩|model compression",
+    "量化|quantization","多模态|multi-modal","跨模态|cross-modal",
+    "图神经网络|graph neural network","注意力机制|attention mechanism",
+    "域适应|domain adaptation","领域泛化|domain generalization","分布外|out-of-distribution",
+    "开放词汇|open-vocabulary","人脸识别|face recognition","机器翻译|machine translation",
+    "情感分析|sentiment analysis","文档理解|document understanding","问答|question answering",
+    "轨迹预测|trajectory prediction","图像修复|image inpainting","去噪|denoising",
+    "模型剪枝|model pruning","参数高效微调|parameter-efficient fine-tuning",
+    "灾难性遗忘|catastrophic forgetting","3D目标检测|3d object detection",
+  ];
+  var M = {};
+  P.forEach(function(p) { var s = p.split('|'); M[s[0]] = s[1]; M[s[1]] = s[0]; });
+
+  function expand(q) {
+    var ql = q.toLowerCase().trim();
+    if (M[ql]) return q + ' ' + M[ql];
+    var extra = [], seen = {};
+    for (var t in M) {
+      if (ql.indexOf(t) !== -1 && !seen[M[t]]) { seen[M[t]] = true; extra.push(M[t]); }
+    }
+    return extra.length ? q + ' ' + extra.join(' ') : q;
+  }
+  window.__pnExpand = expand;
+})();
+</script>
+
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="custom" data-md-color-accent="deep-purple">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#missing-old-logits-in-asynchronous-agentic-rl-semantic-mismatch-and-repair-methods-for-off-policy-correction" class="md-skip">
+          跳转至
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      
+
+
+<header class="md-header" data-md-component="header" data-nosnippet>
+  <nav class="md-header__inner md-grid" aria-label="页眉">
+    <a href="../../.." title="📚 AI Paper Notes" class="md-header__button md-logo" aria-label="📚 AI Paper Notes" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 21.5c-1.35-.85-3.8-1.5-5.5-1.5-1.65 0-3.35.3-4.75 1.05-.1.05-.15.05-.25.05-.25 0-.5-.25-.5-.5V6c.6-.45 1.25-.75 2-1 1.11-.35 2.33-.5 3.5-.5 1.95 0 4.05.4 5.5 1.5 1.45-1.1 3.55-1.5 5.5-1.5 1.17 0 2.39.15 3.5.5.75.25 1.4.55 2 1v14.6c0 .25-.25.5-.5.5-.1 0-.15 0-.25-.05-1.4-.75-3.1-1.05-4.75-1.05-1.7 0-4.15.65-5.5 1.5M12 8v11.5c1.35-.85 3.8-1.5 5.5-1.5 1.2 0 2.4.15 3.5.5V7c-1.1-.35-2.3-.5-3.5-.5-1.7 0-4.15.65-5.5 1.5m1 3.5c1.11-.68 2.6-1 4.5-1 .91 0 1.76.09 2.5.28V9.23c-.87-.15-1.71-.23-2.5-.23q-2.655 0-4.5.84zm4.5.17c-1.71 0-3.21.26-4.5.79v1.69c1.11-.65 2.6-.99 4.5-.99 1.04 0 1.88.08 2.5.24v-1.5c-.87-.16-1.71-.23-2.5-.23m2.5 2.9c-.87-.16-1.71-.24-2.5-.24-1.83 0-3.33.27-4.5.8v1.69c1.11-.66 2.6-.99 4.5-.99 1.04 0 1.88.08 2.5.24z"/></svg>
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            📚 AI Paper Notes
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              [论文解读] Missing Old Logits in Asynchronous Agentic RL: Semantic Mismatch and Repair Methods for Off-Policy Correction
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: light)" data-md-color-scheme="default" data-md-color-primary="custom" data-md-color-accent="deep-purple"  aria-label="切换暗色模式"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="切换暗色模式" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 7a5 5 0 0 1 5 5 5 5 0 0 1-5 5 5 5 0 0 1-5-5 5 5 0 0 1 5-5m0 2a3 3 0 0 0-3 3 3 3 0 0 0 3 3 3 3 0 0 0 3-3 3 3 0 0 0-3-3m0-7 2.39 3.42C13.65 5.15 12.84 5 12 5s-1.65.15-2.39.42zM3.34 7l4.16-.35A7.2 7.2 0 0 0 5.94 8.5c-.44.74-.69 1.5-.83 2.29zm.02 10 1.76-3.77a7.131 7.131 0 0 0 2.38 4.14zM20.65 7l-1.77 3.79a7.02 7.02 0 0 0-2.38-4.15zm-.01 10-4.14.36c.59-.51 1.12-1.14 1.54-1.86.42-.73.69-1.5.83-2.29zM12 22l-2.41-3.44c.74.27 1.55.44 2.41.44.82 0 1.63-.17 2.37-.44z"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: dark)" data-md-color-scheme="slate" data-md-color-primary="indigo" data-md-color-accent="deep-purple"  aria-label="切换亮色模式"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="切换亮色模式" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="m17.75 4.09-2.53 1.94.91 3.06-2.63-1.81-2.63 1.81.91-3.06-2.53-1.94L12.44 4l1.06-3 1.06 3zm3.5 6.91-1.64 1.25.59 1.98-1.7-1.17-1.7 1.17.59-1.98L15.75 11l2.06-.05L18.5 9l.69 1.95zm-2.28 4.95c.83-.08 1.72 1.1 1.19 1.85-.32.45-.66.87-1.08 1.27C15.17 23 8.84 23 4.94 19.07c-3.91-3.9-3.91-10.24 0-14.14.4-.4.82-.76 1.27-1.08.75-.53 1.93.36 1.85 1.19-.27 2.86.69 5.83 2.89 8.02a9.96 9.96 0 0 0 8.02 2.89m-1.64 2.02a12.08 12.08 0 0 1-7.8-3.47c-2.17-2.19-3.33-5-3.49-7.82-2.81 3.14-2.7 7.96.31 10.98 3.02 3.01 7.84 3.12 10.98.31"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    <a class="md-header__button md-icon pn-header-search" href="../../../search/" aria-label="搜论文" title="搜论文 (按 / 快捷搜索)">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+      <span class="pn-header-search__label">搜论文</span>
+      <kbd class="pn-header-search__kbd" aria-hidden="true">/</kbd>
+    </a>
+    
+      <div class="md-header__source">
+        <a href="https://github.com/zhaoyang97/Paper-Notes" title="前往仓库" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    Star on GitHub
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+            
+
+<nav class="md-tabs" aria-label="标签" data-md-component="tabs" data-nosnippet>
+  <div class="md-grid">
+    <ul class="md-tabs__list">
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../EMNLP2026/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  📄 EMNLP2026
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../../.." class="md-tabs__link">
+        
+  
+  
+    
+  
+  🏠 首页
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../AAAI2027/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  🤖 AAAI2027
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../CVPR2026/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  📷 CVPR2026
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../ICLR2026/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  🔬 ICLR2026
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../ECCV2026/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  🎞️ ECCV2026
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../ACL2026/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  💬 ACL2026
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../ICML2026/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  🧪 ICML2026
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../AAAI2026/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  🤖 AAAI2026
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../NeurIPS2025/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  🧠 NeurIPS2025
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../ICCV2025/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  📹 ICCV2025
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../ICML2025/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  🧪 ICML2025
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../ACL2025/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  💬 ACL2025
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../CVPR2025/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  📷 CVPR2025
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../ECCV2024/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  🎞️ ECCV2024
+
+        </a>
+      </li>
+    
+  
+
+      
+    </ul>
+  </div>
+</nav>
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+  
+    
+    
+    <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" data-nosnippet >
+      <div class="md-sidebar__scrollwrap">
+        <div class="md-sidebar__inner">
+          
+
+
+  
+
+
+<nav class="md-nav md-nav--primary md-nav--lifted" aria-label="导航栏" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="../../.." title="📚 AI Paper Notes" class="md-nav__button md-logo" aria-label="📚 AI Paper Notes" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 21.5c-1.35-.85-3.8-1.5-5.5-1.5-1.65 0-3.35.3-4.75 1.05-.1.05-.15.05-.25.05-.25 0-.5-.25-.5-.5V6c.6-.45 1.25-.75 2-1 1.11-.35 2.33-.5 3.5-.5 1.95 0 4.05.4 5.5 1.5 1.45-1.1 3.55-1.5 5.5-1.5 1.17 0 2.39.15 3.5.5.75.25 1.4.55 2 1v14.6c0 .25-.25.5-.5.5-.1 0-.15 0-.25-.05-1.4-.75-3.1-1.05-4.75-1.05-1.7 0-4.15.65-5.5 1.5M12 8v11.5c1.35-.85 3.8-1.5 5.5-1.5 1.2 0 2.4.15 3.5.5V7c-1.1-.35-2.3-.5-3.5-.5-1.7 0-4.15.65-5.5 1.5m1 3.5c1.11-.68 2.6-1 4.5-1 .91 0 1.76.09 2.5.28V9.23c-.87-.15-1.71-.23-2.5-.23q-2.655 0-4.5.84zm4.5.17c-1.71 0-3.21.26-4.5.79v1.69c1.11-.65 2.6-.99 4.5-.99 1.04 0 1.88.08 2.5.24v-1.5c-.87-.16-1.71-.23-2.5-.23m2.5 2.9c-.87-.16-1.71-.24-2.5-.24-1.83 0-3.33.27-4.5.8v1.69c1.11-.66 2.6-.99 4.5-.99 1.04 0 1.88.08 2.5.24z"/></svg>
+
+    </a>
+    📚 AI Paper Notes
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/zhaoyang97/Paper-Notes" title="前往仓库" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    Star on GitHub
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../EMNLP2026/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    📄 EMNLP2026
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../.." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    🏠 首页
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../AAAI2027/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    🤖 AAAI2027
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../CVPR2026/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    📷 CVPR2026
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../ICLR2026/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    🔬 ICLR2026
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../ECCV2026/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    🎞️ ECCV2026
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../ACL2026/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    💬 ACL2026
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../ICML2026/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    🧪 ICML2026
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../AAAI2026/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    🤖 AAAI2026
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../NeurIPS2025/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    🧠 NeurIPS2025
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../ICCV2025/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    📹 ICCV2025
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../ICML2025/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    🧪 ICML2025
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../ACL2025/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    💬 ACL2025
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../CVPR2025/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    📷 CVPR2025
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../ECCV2024/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    🎞️ ECCV2024
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+        </div>
+      </div>
+    </div>
+  
+  
+    
+    
+    <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" data-nosnippet >
+      <div class="md-sidebar__scrollwrap">
+        <div class="md-sidebar__inner">
+          
+
+<nav class="md-nav md-nav--secondary" aria-label="目录">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      目录
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#_1" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        一句话总结
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_2" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        研究背景与动机
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_3" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        方法详解
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_7" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        实验关键数据
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_8" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        亮点与洞察
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_9" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        局限性 / 可改进方向
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_10" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        评分
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_11" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        相关论文
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+        </div>
+      </div>
+    </div>
+  
+
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+
+  
+  
+  
+  
+<aside class="paper-seo-summary" aria-label="论文摘要">
+  <p class="paper-seo-summary__desc">[NeurIPS 2026][LLM Agent][Asynchronous RL] 针对异构异步大语言模型智能体强化学习中因延迟更新与部分采样丢失历史训练侧 Logits（Missing Old Logits）导致解耦异策修正语义失效的问题，本文系统揭示了插值代理策略的重参数化本质，对比了三种精确恢复历史 Logits 的系统架构权衡，并提出了基于失配感知衰减与自动重置的轻量修订版 PPO-EWMA 算法。</p>
+  
+  <p class="paper-seo-summary__tags">标签：NeurIPS 2026 · LLM Agent · Asynchronous RL · Agentic RL · Off-Policy Correction · PPO · Training-Inference Discrepancy · Policy Staleness · PPO-EWMA · Old Logits Mismatch</p>
+  
+</aside>
+  
+
+
+                  
+
+  <nav class="md-tags" >
+    
+      
+      
+      
+      
+        <span class="md-tag">NeurIPS 2026</span>
+      
+    
+      
+      
+      
+      
+        <span class="md-tag">LLM Agent</span>
+      
+    
+      
+      
+      
+      
+        <span class="md-tag">Asynchronous RL</span>
+      
+    
+      
+      
+      
+      
+        <span class="md-tag">Agentic RL</span>
+      
+    
+      
+      
+      
+      
+        <span class="md-tag">Off-Policy Correction</span>
+      
+    
+      
+      
+      
+      
+        <span class="md-tag">PPO</span>
+      
+    
+      
+      
+      
+      
+        <span class="md-tag">Training-Inference Discrepancy</span>
+      
+    
+      
+      
+      
+      
+        <span class="md-tag">Policy Staleness</span>
+      
+    
+      
+      
+      
+      
+        <span class="md-tag">PPO-EWMA</span>
+      
+    
+      
+      
+      
+      
+        <span class="md-tag">Old Logits Mismatch</span>
+      
+    
+  </nav>
+
+
+  
+  
+
+
+<h1 id="missing-old-logits-in-asynchronous-agentic-rl-semantic-mismatch-and-repair-methods-for-off-policy-correction">Missing Old Logits in Asynchronous Agentic RL: Semantic Mismatch and Repair Methods for Off-Policy Correction<a class="headerlink" href="#missing-old-logits-in-asynchronous-agentic-rl-semantic-mismatch-and-repair-methods-for-off-policy-correction" title="Permanent link">&para;</a></h1>
+<p><strong>会议</strong>: NeurIPS 2026<br />
+<strong>arXiv</strong>: <a href="https://arxiv.org/abs/2605.12070">2605.12070</a><br />
+<strong>论文</strong>: <a href="https://arxiv.org/abs/2605.12070">https://arxiv.org/abs/2605.12070</a> <a href="https://openreview.net/forum?id=xJMTeTnYj4">https://openreview.net/forum?id=xJMTeTnYj4</a><br />
+<strong>代码</strong>: 待确认<br />
+<strong>领域</strong>: llm_agent<br />
+<strong>关键词</strong>: Asynchronous RL, Agentic RL, Off-Policy Correction, PPO, Training-Inference Discrepancy, Policy Staleness, PPO-EWMA, Old Logits Mismatch</p>
+<hr />
+<h2 id="_1">一句话总结<a class="headerlink" href="#_1" title="Permanent link">&para;</a></h2>
+<p>针对异构异步大语言模型智能体强化学习中因延迟更新与部分采样丢失历史训练侧 Logits（Missing Old Logits）导致解耦异策修正语义失效的问题，本文系统揭示了插值代理策略的重参数化本质，对比了三种精确恢复历史 Logits 的系统架构权衡，并提出了基于失配感知衰减与自动重置的轻量修订版 PPO-EWMA 算法。</p>
+<h2 id="_2">研究背景与动机<a class="headerlink" href="#_2" title="Permanent link">&para;</a></h2>
+<p>在大语言模型（LLM）与智能体（Agent）的大规模强化学习训练中，近端策略优化（PPO）及其变体（如 GRPO）被广泛采用。然而，智能体长程交互任务（Multi-turn Agentic Tasks）需要高频与复杂环境交互，同步训练流水线受限于生成与训练的屏障同步，GPU 利用率极低。为了最大化硬件吞吐量，现代分布式智能体强化学习框架（如 Verl、HybridFlow、ROLL、SLIME 等）普遍采用计算与采样物理分离的异步架构：采样端部署在高度优化的高并发推理引擎（如 vLLM、SGLang）上，而梯度优化则运行于分布式训练引擎（如 Megatron-LM、FSDP）。</p>
+<p>这种异构解耦系统带来了两个相互交织的分布偏移效应：
+1. <strong>训练-推理差异（Training-Inference Discrepancy）</strong>：即使推理端与训练端名义上运行相同的参数版本，算子精度、张量并行通信、量化策略以及 MoE 路由实现上的数值计算差异，也会导致同一 token 在推理采样与训练前向传播中的概率发生偏差；
+2. <strong>策略陈旧度（Policy Staleness）</strong>：由于异步采样队列排队、部分轨迹收集（Partial Rollout）跨越多个更新步以及 Actor 多步梯度更新，环境交互行为策略天然滞后于当前 Actor 优化策略。</p>
+<p>理想情况下，总重要性采样比率应当严谨分解为两个语义独立的因子：
+$<span class="arithmatex">\(r(\theta) = \frac{\pi_\theta(y|x)}{\mu_{\text{old}}(y|x)} = r_d \cdot r_s, \quad r_d = \frac{\pi_{\text{old}}(y|x)}{\mu_{\text{old}}(y|x)}, \quad r_s = \frac{\pi_\theta(y|x)}{\pi_{\text{old}}(y|x)}\)</span>$
+其中，<span class="arithmatex">\(r_d\)</span> 衡量同版本下的训练-推理数值一致性，应通过严格且对称的掩码（Masking）剔除数值异常 Token；而 <span class="arithmatex">\(r_s\)</span> 衡量策略陈旧更新幅度，通过符号相关的非对称 PPO-Clip 机制进行约束。</p>
+<p>然而，在异步智能体 RL 的实际落地中，出现了一个致命的系统与算法断层——<strong>旧 Logits 缺失（Missing Old Logits）</strong>。在多轮交互与部分采样机制下，同一条轨迹生成时对应的历史训练侧策略 <span class="arithmatex">\(\pi_{\text{old}}\)</span> 可能早已在显存中被覆盖或丢弃。此时系统无法获得 <span class="arithmatex">\(\pi_{\text{old}}(y|x)\)</span>，导致现有解耦修正算法被迫使用当前策略或粗糙插值策略充当代用基准，彻底破坏了解耦修正的数学与语义独立性，引发掩码与截断阈值恶性耦合乃至训练崩塌。</p>
+<p><strong>核心 idea</strong>：将异步智能体强化学习中的异策修正统一建模为“数值差异约束”与“陈旧度更新约束”的双重正交约束框架；证明传统插值代理策略本质仅是对总比率有效截断边界的重参数化；系统性权衡快照回溯、专属模型、中断同步三种精确旧 Logits 获取路线的硬件开销，并设计出结合陈旧窗口中心质心衰减与掩码崩溃自愈重置的修订版 PPO-EWMA 低开销近端近似策略。</p>
+<h2 id="_3">方法详解<a class="headerlink" href="#_3" title="Permanent link">&para;</a></h2>
+<h3 id="_4">整体框架<a class="headerlink" href="#_4" title="Permanent link">&para;</a></h3>
+<p>整个异步智能体强化学习异策修正体系由环境采样层、系统调度与旧 Logits 恢复层、以及双约束异策优化层构成。其整体执行数据流与算法机制如下图所示：</p>
+<pre class="mermaid"><code>%%{init: {'theme': 'base', 'themeVariables': { 'fontSize': '13px' }, 'flowchart': { 'rankSpacing': 35, 'nodeSpacing': 25 }}}%%
+flowchart TD
+    subgraph RolloutStage ["采样端 (Inference Engine: vLLM / SGLang)"]
+        A["智能体环境交互 (Prompt x, Action/Token y)"] --&gt; B["生成采样概率 μ_old(y|x)"]
+        B --&gt; C["跨步部分采样队列 (Partial Rollouts, 跨越版本 v)"]
+    end
+
+    subgraph MismatchProblem ["核心痛点: 历史训练侧 Logits 缺失"]
+        C --&gt; D{"当前 Actor 版本 θ 已演进&lt;br/&gt;历史 π_old(y|x) 是否存在?"}
+        D -- "缺失" --&gt; E["语义失配: r_d 与 r_s 混叠, 掩码与截断互相干扰"]
+    end
+
+    subgraph SolutionPathways ["解决方案路线"]
+        E --&gt; F["路线一: 精确获取 π_old(y|x)"]
+        E --&gt; G["路线二: 低开销近似 (Revised PPO-EWMA)"]
+
+        F --&gt; F1["快照版本追踪 (Snapshot CPU Storage)"]
+        F --&gt; F2["专属模型并行计算 (Dedicated Old-Logit Model)"]
+        F --&gt; F3["中断采样现场计算 (Partial Rollout Interruption)"]
+
+        G --&gt; G1["陈旧感知衰减 β_prox ≈ W_stale / (W_stale + 2)"]
+        G --&gt; G2["掩码比率阈值监控 (ρ_t &lt; τ 触发自愈重置)"]
+    end
+
+    subgraph OptimizationStage ["训练端双约束异策修正 (Dual-Constraint Actor Update)"]
+        F1 &amp; F2 &amp; F3 --&gt; H["精确构建比率: r_d = π_old / μ_old, r_s = π_θ / π_old"]
+        G1 &amp; G2 --&gt; I["近似构建比率: r_d = π_prox / μ_old, r_s = π_θ / π_prox"]
+        H &amp; I --&gt; J["对称掩码约束 M_[1/c, c](r_d) 过滤数值漂移"]
+        H &amp; I --&gt; K["符号相关非对称截断 PPO-Clip(r_s, 1-ε, 1+ε)"]
+        J &amp; K --&gt; L["掩码重要性采样梯度更新: MIS · r_t(θ) A_t ∇log π_θ"]
+    end</code></pre>
+<h3 id="_5">关键设计<a class="headerlink" href="#_5" title="Permanent link">&para;</a></h3>
+<h4 id="1-proposition-1">1. 解耦修正的语义失配与插值代用策略的重参数化本质（Proposition 1）<a class="headerlink" href="#1-proposition-1" title="Permanent link">&para;</a></h4>
+<p>标准解耦修正依赖于掩码重要性采样（Masked Importance Sampling, MIS）目标：
+$<span class="arithmatex">\(\text{MIS} = M_{[1/c, c]}(r_d) \left( \mathbb{I}\{A_t \ge 0\} \mathbb{I}\{r_s \le 1+\epsilon\} + \mathbb{I}\{A_t &lt; 0\} \mathbb{I}\{r_s \ge 1-\epsilon\} \right)\)</span>$
+其中 <span class="arithmatex">\(M_{[1/c, c]}(r) = \mathbb{I}\{1/c \le r \le c\}\)</span> 为对称区间截断。</p>
+<p>在 <span class="arithmatex">\(\pi_{\text{old}}\)</span> 缺失时，许多现有框架采用概率空间插值构建代理策略 <span class="arithmatex">\(\pi_{\text{prox}}\)</span>，如算术线性插值 <span class="arithmatex">\(\pi_{\text{prox}} = \alpha \mu_{\text{old}} + (1-\alpha) \pi_\theta\)</span> 或对数线性插值 <span class="arithmatex">\(\log \tilde{\pi}_{\text{prox}} = \alpha \log \mu_{\text{old}} + (1-\alpha) \log \pi_\theta\)</span>（<span class="arithmatex">\(\alpha \in (0, 1)\)</span> 为行为策略权重）。</p>
+<p>论文在 <strong>命题 1 (Proposition 1)</strong> 中给出了严格的理论剖析：对总重要性采样比率 <span class="arithmatex">\(r_\theta = \pi_\theta / \mu_{\text{old}}\)</span>，无论采用算术插值还是对数线性插值，解耦比率上的截断与掩码均<strong>退化为对单一总比率 <span class="arithmatex">\(r_\theta\)</span> 有效截断区间的代数重参数化</strong>，并未引入任何独立于当前策略和采样策略的历史基准信息：
+- <strong>对数线性插值</strong>：<span class="arithmatex">\(r_d = r_\theta^{1-\alpha}\)</span> 且 <span class="arithmatex">\(r_s = r_\theta^\alpha\)</span>。此时掩码条件 <span class="arithmatex">\(1-\epsilon_1 \le r_d \le 1+\epsilon_1\)</span> 等价于 <span class="arithmatex">\((1-\epsilon_1)^{\frac{1}{1-\alpha}} \le r_\theta \le (1+\epsilon_1)^{\frac{1}{1-\alpha}}\)</span>；一阶泰勒展开下，有效阈值呈现缩放关系 <span class="arithmatex">\(\epsilon_{1, \text{eff}} \approx \frac{\epsilon_1}{1-\alpha}\)</span> 与 <span class="arithmatex">\(\epsilon_{2, \text{eff}} \approx \frac{\epsilon_2}{\alpha}\)</span>。
+- <strong>算术插值</strong>：<span class="arithmatex">\(r_d = \alpha + (1-\alpha)r_\theta\)</span>，<span class="arithmatex">\(r_s = \frac{r_\theta}{\alpha + (1-\alpha)r_\theta}\)</span>。一阶展开同样表现为有效截断半径的收缩与拉伸。
+论文实验证实，在去掉插值后直接使用重参数化后的阈值截断单一大比率，其训练曲线与插值方法完全重合。这证明插值代用策略无法真正修复“旧 Logits 缺失”。</p>
+<h4 id="2-logits">2. 精确获取历史 Logits 的三种系统级实现路线<a class="headerlink" href="#2-logits" title="Permanent link">&para;</a></h4>
+<p>针对需要严格精确异策修正的高可靠场景，论文设计并对比了三种系统级架构：
+- <strong>快照版本追踪（Snapshot-based Version Tracking）</strong>：在宿主机/CPU 内存中持久化保存每个更新版本的参数快照。当包含跨版本历史 Token 的采样数据到达 Actor 时，重新加载对应版本计算 <span class="arithmatex">\(\pi_{\text{old}}\)</span> 前向传播。该方案数学最纯粹，但面临极高的 CPU 内存占用（MoE 模型达 76.4 GB）和跨版本重载切换延迟（步均耗时剧增 95~178 秒）。
+- <strong>专属旧 Logits 模型（Dedicated Old-Logit Model）</strong>：分配专门的模型实例或异构节点，完全专注于异步消费轨迹并计算 <span class="arithmatex">\(\pi_{\text{old}}\)</span> 前向推理，与执行梯度更新的主 Actor 流水线并行重叠（Overlap）。在 1:2 资源划分下可实现端到端训练耗时下降 6.8%，但需要额外切分宝贵的集群显卡资源。
+- <strong>部分采样中断同步（Synchronization via Partial Rollout Interruption）</strong>：在 Actor 即将把参数从版本 <span class="arithmatex">\(v\)</span> 推进至 <span class="arithmatex">\(v+1\)</span> 之前，主动向 Rollout 节点发送中断信号返回部分采样片段；利用 Ray 调度释放推理 Placement 并临时切换至训练侧前向计算，利用原位驻留的 <span class="arithmatex">\(v\)</span> 版本参数一次性计算完毕旧 Logits，随后切回推理继续采样。该方案无需外部存储，但引入了全局同步气泡。</p>
+<h4 id="3-ppo-ewma">3. 修订版 PPO-EWMA：基于陈旧感知衰减与自动重置的轻量近似策略<a class="headerlink" href="#3-ppo-ewma" title="Permanent link">&para;</a></h4>
+<p>为了在无额外系统开销的前提下最大化保留解耦修正优势，论文提出了修订版 PPO-EWMA（Exponentially-Weighted Moving Average）。通过维护参数空间的指数移动平均：
+$<span class="arithmatex">\(\theta_{\text{prox}}^{(t)} = \frac{\sum_{k=0}^t \beta_{\text{prox}}^{t-k} \theta^{(k)}}{\sum_{k=0}^t \beta_{\text{prox}}^{t-k}}\)</span>$
+论文做出了两项关键针对性改进：
+- <strong>陈旧感知衰减因子设计（Staleness-Aware Decay）</strong>：传统 EWMA 常采用固定的较大衰减（如 <span class="arithmatex">\(\beta=0.9\)</span>），导致参考策略严重滞后于异步采样队列。论文利用平稳极限下的质心（Center of Mass）分析：
+  $<span class="arithmatex">\(\text{COM}_{\text{prox}} = \frac{\sum_{k=0}^\infty k \beta_{\text{prox}}^k}{\sum_{k=0}^\infty \beta_{\text{prox}}^k} = \frac{\beta_{\text{prox}}}{1-\beta_{\text{prox}}}\)</span>$
+  令质心精确对齐异步版本窗口宽度 <span class="arithmatex">\(W_{\text{stale}}\)</span> 的中点 <span class="arithmatex">\(\frac{W_{\text{stale}}}{2}\)</span>，导出最优衰减率：
+  $<span class="arithmatex">\(\beta_{\text{prox}} \approx \frac{W_{\text{stale}}}{W_{\text{stale}} + 2}\)</span>$
+  例如当版本延迟上界为 3~6 时，自适应选取 <span class="arithmatex">\(\beta \in [0.6, 0.75]\)</span>，保证参考策略始终锚定在异步版本演进的中心。
+- <strong>训练-推理掩码自愈重置机制（Auto-Reset Mechanism）</strong>：当参考策略由于历史累积偏移逐渐脱离最新采样分布时，训练-推理掩码留存率 <span class="arithmatex">\(\rho_t\)</span>（通过差异过滤与截断后存活的 Token 比例）会骤降。论文引入动态熔断重置：
+  $<span class="arithmatex">\(\text{若 } \rho_t &lt; \tau \quad (\text{默认 } \tau = 0.9), \quad \text{则执行 } \theta_{\text{prox}}^{(t)} \leftarrow \theta^{(t)}\)</span>$
+  该机制在全训练周期仅触发 2~3 次，便能彻底消除长记忆引起的后期掩码崩溃（从原本退化至 &lt;2% 恢复至正常区间）。</p>
+<h3 id="_6">损失函数 / 训练策略<a class="headerlink" href="#_6" title="Permanent link">&para;</a></h3>
+<p>基于修订版 PPO-EWMA 的最终优化目标采用掩码重要性采样代理损失：
+$<span class="arithmatex">\(\ell_{\text{MIS}}(\theta) = \mathbb{E}_t \left[ \text{MIS} \cdot r_t(\theta) A_t \right]\)</span>$
+其中梯度形式为：
+$<span class="arithmatex">\(\mathbf{g} = \mathbb{E}_t \left[ \text{MIS} \cdot r_t(\theta) A_t \nabla_\theta \log \pi_\theta(y_t | x, y_{&lt;t}) \right]\)</span>$
+解耦比率分别定义为：
+$<span class="arithmatex">\(r_d = \frac{\pi_{\text{prox}}(y_t|x, y_{&lt;t})}{\mu_{\text{old}}(y_t|x, y_{&lt;t})}, \quad r_s = \frac{\pi_\theta(y_t|x, y_{&lt;t})}{\pi_{\text{prox}}(y_t|x, y_{&lt;t})}\)</span>$
+掩码判据采用联合约束：
+$<span class="arithmatex">\(\text{MIS} = \mathbb{I}\left\{ \frac{1}{c} \le r_d \le c \right\} \cdot \left( \mathbb{I}\{A_t \ge 0\} \mathbb{I}\{r_s \le 1+\epsilon\} + \mathbb{I}\{A_t &lt; 0\} \mathbb{I}\{r_s \ge 1-\epsilon\} \right)\)</span>$
+在工程实现中，基础框架采用开源 Agentic RL 库 ROLL，版本延迟上限严格控制为 3。</p>
+<hr />
+<h2 id="_7">实验关键数据<a class="headerlink" href="#_7" title="Permanent link">&para;</a></h2>
+<p>实验评测在包含密集模型 <strong>Qwen3-4B</strong> 和稀疏混合专家模型 <strong>Qwen3-30B-A3B</strong> 两个代表性基座上进行。评测基准选用两套权威长程多轮 Agentic RL 测试集：
+1. <strong><span class="arithmatex">\(\tau^2\)</span>-Bench</strong>：涵盖 Retail（零售）、Airline（航空）、Telecom（电信）领域；
+2. <strong>VitaBench</strong>：涵盖 In-store（店内交互）与 Delivery（外卖派送）高交互难度环境。</p>
+<h3 id="1">1. 核心基准评测结果（主实验）<a class="headerlink" href="#1" title="Permanent link">&para;</a></h3>
+<p>下表完整对比了理想上限 Snapshot†、基线 Decoupled PPO、Linear_prox 以及本文提出的实用方法 PPO-EWMA 在各领域上的表现：</p>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">模型基座</th>
+<th style="text-align: left;">算法方法</th>
+<th style="text-align: center;"><span class="arithmatex">\(\tau^2\)</span>-Bench Retail (avg@4 / pass@4)</th>
+<th style="text-align: center;"><span class="arithmatex">\(\tau^2\)</span>-Bench Airline (avg@4 / pass@4)</th>
+<th style="text-align: center;"><span class="arithmatex">\(\tau^2\)</span>-Bench Telecom (avg@2 / pass@2)</th>
+<th style="text-align: center;">VitaBench In-store (avg@2 / pass@2)</th>
+<th style="text-align: center;">VitaBench Delivery (avg@2 / pass@2)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><strong>Qwen3-4B</strong> (Dense)</td>
+<td style="text-align: left;">Decoupled PPO</td>
+<td style="text-align: center;">63.96 / 88.60</td>
+<td style="text-align: center;">53.50 / 72.00</td>
+<td style="text-align: center;">40.00 / 50.00</td>
+<td style="text-align: center;">19.83 / 37.00</td>
+<td style="text-align: center;">19.56 / 33.00</td>
+</tr>
+<tr>
+<td style="text-align: left;"></td>
+<td style="text-align: left;">Linear_prox</td>
+<td style="text-align: center;">64.40 / 86.84</td>
+<td style="text-align: center;">54.00 / 72.00</td>
+<td style="text-align: center;">37.50 / 50.00</td>
+<td style="text-align: center;">22.37 / 40.00</td>
+<td style="text-align: center;">19.10 / 28.00</td>
+</tr>
+<tr>
+<td style="text-align: left;"></td>
+<td style="text-align: left;"><strong>PPO-EWMA (Ours)</strong></td>
+<td style="text-align: center;"><strong>65.72</strong> / <strong>90.35</strong></td>
+<td style="text-align: center;"><strong>54.00</strong> / <strong>74.00</strong></td>
+<td style="text-align: center;"><strong>42.50</strong> / <strong>52.50</strong></td>
+<td style="text-align: center;"><strong>25.00</strong> / <strong>50.00</strong></td>
+<td style="text-align: center;"><strong>25.88</strong> / <strong>39.00</strong></td>
+</tr>
+<tr>
+<td style="text-align: left;"></td>
+<td style="text-align: left;"><em>Snapshot† (Oracle)</em></td>
+<td style="text-align: center;"><em>66.23 / 89.47</em></td>
+<td style="text-align: center;"><em>56.00 / 76.00</em></td>
+<td style="text-align: center;"><em>42.50 / 52.50</em></td>
+<td style="text-align: center;"><em>28.89 / 47.00</em></td>
+<td style="text-align: center;"><em>27.33 / 42.00</em></td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Qwen3-30B-A3B</strong> (MoE)</td>
+<td style="text-align: left;">Decoupled PPO</td>
+<td style="text-align: center;">65.43 / 89.47</td>
+<td style="text-align: center;">57.00 / 76.00</td>
+<td style="text-align: center;">44.75 / 55.00</td>
+<td style="text-align: center;">18.28 / 32.00</td>
+<td style="text-align: center;">25.88 / 39.00</td>
+</tr>
+<tr>
+<td style="text-align: left;"></td>
+<td style="text-align: left;">Linear_prox</td>
+<td style="text-align: center;">65.80 / 87.70</td>
+<td style="text-align: center;">53.50 / 74.00</td>
+<td style="text-align: center;">44.00 / 55.00</td>
+<td style="text-align: center;">31.47 / 47.00</td>
+<td style="text-align: center;">20.74 / 33.00</td>
+</tr>
+<tr>
+<td style="text-align: left;"></td>
+<td style="text-align: left;"><strong>PPO-EWMA (Ours)</strong></td>
+<td style="text-align: center;"><strong>67.82</strong> / <strong>92.10</strong></td>
+<td style="text-align: center;"><strong>60.00</strong> / <strong>82.00</strong></td>
+<td style="text-align: center;"><strong>45.00</strong> / <strong>57.50</strong></td>
+<td style="text-align: center;"><strong>33.41</strong> / <strong>48.00</strong></td>
+<td style="text-align: center;"><strong>28.49</strong> / <strong>43.00</strong></td>
+</tr>
+<tr>
+<td style="text-align: left;"></td>
+<td style="text-align: left;"><em>Snapshot† (Oracle)</em></td>
+<td style="text-align: center;"><em>69.70 / 92.10</em></td>
+<td style="text-align: center;"><em>59.00 / 80.00</em></td>
+<td style="text-align: center;"><em>45.00 / 57.50</em></td>
+<td style="text-align: center;"><em>34.62 / 50.00</em></td>
+<td style="text-align: center;"><em>30.74 / 45.00</em></td>
+</tr>
+</tbody>
+</table>
+<p><strong>核心发现</strong>：
+- PPO-EWMA 在两个模型规模、全部 5 个场景中全面超越了现有的 Decoupled PPO 和 Linear_prox；
+- 在 VitaBench In-store 复杂任务中，Qwen3-4B 的 pass@2 从 37.00% 跃升至 50.00%（+13.00%），Qwen3-30B-A3B 的 pass@2 从 32.00% 跃升至 48.00%（+16.00%）；
+- PPO-EWMA 的效果高度逼近甚至在部分指标上超越了依赖真实精确历史快照的 Snapshot† 理想基准。</p>
+<h3 id="2">2. 系统开销评测与消融分析<a class="headerlink" href="#2" title="Permanent link">&para;</a></h3>
+<p>下表记录了精确快照恢复、专属模型流水线并行与 PPO-EWMA 之间的真实物理资源与时间开销：</p>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">评估维度</th>
+<th style="text-align: left;">评测细项</th>
+<th style="text-align: center;">Qwen3-4B</th>
+<th style="text-align: center;">Qwen3-30B-A3B (MoE)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><strong>Snapshot 硬件开销</strong></td>
+<td style="text-align: left;">单快照体积 (GB)</td>
+<td style="text-align: center;">8.04 GB</td>
+<td style="text-align: center;">15.29 GB</td>
+</tr>
+<tr>
+<td style="text-align: left;"></td>
+<td style="text-align: left;">常驻快照最大内存占用 (5 Snapshots)</td>
+<td style="text-align: center;">40.22 GB</td>
+<td style="text-align: center;"><strong>76.43 GB</strong></td>
+</tr>
+<tr>
+<td style="text-align: left;"></td>
+<td style="text-align: left;">单步快照保存耗时 / 加载耗时 / 恢复耗时</td>
+<td style="text-align: center;">3.95s / 7.11s / 3.01s</td>
+<td style="text-align: center;">6.07s / 14.22s / 5.66s</td>
+</tr>
+<tr>
+<td style="text-align: left;"></td>
+<td style="text-align: left;">历史版本前向传播计算耗时 (Historical Forward)</td>
+<td style="text-align: center;">45.05s</td>
+<td style="text-align: center;"><strong>147.18s</strong></td>
+</tr>
+<tr>
+<td style="text-align: left;"></td>
+<td style="text-align: left;"><strong>单步总增加开销 (Total Extra Time / Step)</strong></td>
+<td style="text-align: center;"><strong>95.20s</strong></td>
+<td style="text-align: center;"><strong>178.22s</strong></td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Dedicated Model 资源切分</strong></td>
+<td style="text-align: left;">1:2 资源划分 (Old-logit 243s, Update 272s, Overlap 284s)</td>
+<td style="text-align: center;">训练耗时降低 <strong>-6.8%</strong></td>
+<td style="text-align: center;">需额外卡池支持</td>
+</tr>
+<tr>
+<td style="text-align: left;"></td>
+<td style="text-align: left;">1:3 资源划分 (Old-logit 243s, Update 206s, Overlap 254s)</td>
+<td style="text-align: center;">瓶颈转移，耗时增加 <strong>+7.17%</strong></td>
+<td style="text-align: center;">出现计算饥饿</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>PPO-EWMA 真实系统开销</strong></td>
+<td style="text-align: left;">额外宿主机 CPU 存储占用</td>
+<td style="text-align: center;"><strong>7.9 GB</strong></td>
+<td style="text-align: center;"><strong>15.2 GB</strong> (仅单一平滑参数)</td>
+</tr>
+<tr>
+<td style="text-align: left;"></td>
+<td style="text-align: left;">单步额外时间消耗</td>
+<td style="text-align: center;"><strong>8s</strong></td>
+<td style="text-align: center;"><strong>34s</strong> (极低开销)</td>
+</tr>
+</tbody>
+</table>
+<p>在消融实验中：
+- <strong>衰减率影响</strong>：<span class="arithmatex">\(\beta=0.9\)</span> 导致参考策略严重陈旧化，最终步 Train-Infer 掩码留存率跌入 0% 导致训练彻底停止；<span class="arithmatex">\(\beta=0.5\)</span> 内存自适应快但缺乏近端约束；理论质心推导值 <span class="arithmatex">\(\beta=0.75\)</span> 在前期任务成功率提升最快；
+- <strong>自愈重置有效性</strong>：在 <span class="arithmatex">\(\beta=0.75\)</span> 下若不加重置，后期掩码留存率暴跌至 2% 以下；引入 <span class="arithmatex">\(\tau=0.9\)</span> 自动重置后，仅触发 3 次重置操作即维持全程 &gt;90% 活跃 Token，并平稳收敛至最高性能。</p>
+<hr />
+<h2 id="_8">亮点与洞察<a class="headerlink" href="#_8" title="Permanent link">&para;</a></h2>
+<ol>
+<li><strong>揭示异策修正的“双重语义正交性”</strong>：澄清了传统单值 PPO-Clip 无法兼顾异构系统的本质原因——数值一致性过滤（Training-Inference Discrepancy）必须是对称且以 1 为中心的硬过滤；而策略陈旧度控制（Policy Staleness）依赖于符号敏感的非对称方向截断。混用同一比率或共享单一阈值会导致过早筛选掉有效梯度或引入严重噪声崩溃。</li>
+<li><strong>揭开插值策略的理论迷思（Proposition 1）</strong>：当前学术界与工业界广泛使用的概率插值或对数线性插值，被严谨证明为只是对原始比率有效区间的代数变换，并未真正填补历史信息的空缺。这为后续算法设计排除了“虚假有效性”的误区。</li>
+<li><strong>架构与算法权衡的系统性标杆</strong>：首次完整给出了分布式 Agentic RL 中针对历史 Logits 缺失的工程全景图，量化了 Snapshot 对大模型（尤其 MoE）造成的显存/内存毁灭性膨胀（步均增加 178 秒），确立了 PPO-EWMA 作为兼顾理论优雅性与工业落地实用性的最佳折衷方案。</li>
+</ol>
+<hr />
+<h2 id="_9">局限性 / 可改进方向<a class="headerlink" href="#_9" title="Permanent link">&para;</a></h2>
+<ol>
+<li><strong>千亿级超大模型泛化性待验证</strong>：当前实验集中在 4B 密集模型与 30B（激活 3B）的 MoE 模型上，尚未在数百甚至数千亿参数规模的超级智能体基座上进行端到端验证，超大集群下的路由漂移与通信拓扑可能呈现更复杂的动态。</li>
+<li><strong>极度非平稳异步延迟下的代用脆弱性</strong>：PPO-EWMA 仍是一种参数空间的平滑近端代用方案，而非精确重建 <span class="arithmatex">\(\pi_{\text{old}}\)</span>。当智能体环境跨步延迟极度不平稳（如某些长任务版本间隔骤增至数十步）时，简单的标量自适应衰减与重置可能无法完全消除分布偏移。</li>
+<li><strong>未结合通信压缩与量化缓存</strong>：对于精确恢复路线中的 Snapshot，未来可进一步探索量化快照存储（如 4-bit/8-bit 参数或低秩增量 LoRA 差分记录），以压缩快照跨节点恢复的带宽与显存开销。</li>
+</ol>
+<hr />
+<h2 id="_10">评分<a class="headerlink" href="#_10" title="Permanent link">&para;</a></h2>
+<ul>
+<li>新颖性: 4.5 / 5.0</li>
+<li>实验充分度: 4.5 / 5.0</li>
+<li>写作质量: 4.5 / 5.0</li>
+<li>价值: 4.5 / 5.0</li>
+</ul>
+<!-- RELATED:START -->
+
+<div class="related-papers">
+<h2 id="_11">相关论文<a class="headerlink" href="#_11" title="Permanent link">&para;</a></h2>
+<ul>
+<li><a href="https://papernotes.org/NeurIPS2026/llm_agent/missing_old_logits_in_asynchronous_agentic_rl_semantic_mismatch_and_repair_/">[NeurIPS 2026] Missing Old Logits in Asynchronous Agentic RL: Semantic Mismatch and Repair</a></li>
+<li><a href="https://papernotes.org/NeurIPS2026/llm_agent/learning_agentic_policy_from_action_guidance/">[NeurIPS 2026] Learning Agentic Policy from Action Guidance</a></li>
+<li><a href="https://papernotes.org/NeurIPS2026/llm_agent/closing_the_reflection_gap_a_free_calibration_bonus_for_agentic_rl/">[NeurIPS 2026] Closing the Reflection Gap: A Free Calibration Bonus for Agentic RL</a></li>
+<li><a href="https://papernotes.org/NeurIPS2026/llm_agent/autoregressive_diffusion_world_models_for_off_policy_evaluation_of_llm_agents/">[NeurIPS 2026] Autoregressive Diffusion World Models for Off-Policy Evaluation of LLM Agents</a></li>
+<li><a href="https://papernotes.org/NeurIPS2026/llm_agent/flashevolve_accelerating_agent_self_evolution_with_asynchronous_stage_orchestrat/">[NeurIPS 2026] FlashEvolve: Accelerating Agent Evolution with Asynchronous Stage Orchestration</a></li>
+</ul>
+</div>
+<!-- RELATED:END -->
+
+
+
+
+
+
+
+  
+  
+
+
+
+
+
+
+                
+
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  回到页面顶部
+</button>
+        
+      </main>
+      
+        
+<footer class="md-footer" data-nosnippet>
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      
+<div class="md-copyright personal-attribution">
+  
+  <div class="personal-attribution__original">✨本站笔记由 AI 辅助生成，仅供学术参考，如有错误欢迎指正</div>
+  
+  <div class="personal-attribution__row">
+    <span class="personal-attribution__label">内容来源</span>
+    <span>基于 <a href="https://github.com/zhaoyang97/Paper-Notes">Paper-Notes · zhaoyang97</a></span>
+    <span class="personal-attribution__divider" aria-hidden="true">·</span>
+    <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/">CC BY-NC-SA 4.0</a>
+    <span class="personal-attribution__divider" aria-hidden="true">·</span>
+    <a href="../../../MyNotes/about/">版权与来源说明</a>
+  </div>
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+      <div class="md-progress" data-md-component="progress" role="progressbar"></div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "../../..", "features": ["navigation.instant", "navigation.instant.progress", "navigation.tabs", "navigation.sections", "navigation.indexes", "navigation.top", "navigation.prune", "content.code.copy", "toc.follow"], "search": "../../../assets/javascripts/workers/search.2c215733.min.js", "tags": null, "translations": {"clipboard.copied": "\u5df2\u590d\u5236", "clipboard.copy": "\u590d\u5236", "search.result.more.one": "\u5728\u8be5\u9875\u4e0a\u8fd8\u6709 1 \u4e2a\u7b26\u5408\u6761\u4ef6\u7684\u7ed3\u679c", "search.result.more.other": "\u5728\u8be5\u9875\u4e0a\u8fd8\u6709 # \u4e2a\u7b26\u5408\u6761\u4ef6\u7684\u7ed3\u679c", "search.result.none": "\u6ca1\u6709\u627e\u5230\u7b26\u5408\u6761\u4ef6\u7684\u7ed3\u679c", "search.result.one": "\u627e\u5230 1 \u4e2a\u7b26\u5408\u6761\u4ef6\u7684\u7ed3\u679c", "search.result.other": "# \u4e2a\u7b26\u5408\u6761\u4ef6\u7684\u7ed3\u679c", "search.result.placeholder": "\u952e\u5165\u4ee5\u5f00\u59cb\u641c\u7d22", "search.result.term.missing": "\u7f3a\u5c11", "select.version": "\u9009\u62e9\u5f53\u524d\u7248\u672c"}, "version": null}</script>
+    
+    
+
+      <script src="../../../assets/javascripts/bundle.d7400e89.min.js"></script>
+      
+        <script src="../../../javascripts/title-link.js"></script>
+      
+        <script src="../../../javascripts/mathjax.js"></script>
+      
+        <script src="https://unpkg.com/mathjax@3.2.2/es5/tex-mml-chtml.js"></script>
+      
+        <script src="../../../javascripts/search-page.js"></script>
+      
+    
+
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/mathjax/3.2.2/es5/tex-mml-chtml.min.js"></script>
+
+
+  </body>
+</html>

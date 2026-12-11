@@ -1,0 +1,2425 @@
+
+<!doctype html>
+<html lang="zh" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="[NeurIPS 2026][LLM效率][大模型智能体推理] 针对动态多智能体工作流调用顺序不确定导致的KV-Cache管理失效问题，本文提出基于多步预测的PBKV系统，通过融合图拓扑与Prefill语义实现调用概率预测，结合生命周期感知的分层淘汰与保守预取，在保证稳定性的同时显著提升命中率与服务吞吐。">
+      
+      
+      
+        <link rel="canonical" href="https://flyme45.github.io/Paper-Notes/NeurIPS2026/llm_efficiency/efficient_serving_for_dynamic_agent_workflows_with_prediction-based_kv-cache_man/">
+      
+      
+      
+      
+        
+      
+      
+      <link rel="icon" href="../../../assets/favicon.svg">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.7.7">
+    
+    
+
+  <title>[论文解读] Efficient Serving for Dynamic Agent Workflows with Prediction-based KV-Cache Management</title>
+
+    
+      <link rel="stylesheet" href="../../../assets/stylesheets/main.ec1eaa64.min.css">
+      
+        
+        <link rel="stylesheet" href="../../../assets/stylesheets/palette.ab4e12ef.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+    
+    
+      <link rel="stylesheet" href="../../../stylesheets/personal-attribution.css">
+    
+      <link rel="stylesheet" href="../../../stylesheets/extra.css">
+    
+    <script>__md_scope=new URL("../../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+
+<meta name="msvalidate.01" content="114D58B390D11BE882DB17E9BF9BF2F2" />
+
+
+
+
+<script data-site-url="https://flyme45.github.io/Paper-Notes/"
+        data-analytics-token="addbd9c7107a490092d47711a630688f">
+(function() {
+  var analyticsConfig = document.currentScript.dataset;
+  var canonicalHost = new URL(analyticsConfig.siteUrl).hostname;
+  if (window.location.hostname !== canonicalHost) return;
+
+  var beacon = document.createElement('script');
+  beacon.src = 'https://static.cloudflareinsights.com/beacon.min.js';
+  beacon.dataset.cfBeacon = JSON.stringify({
+    token: analyticsConfig.analyticsToken
+  });
+  document.head.appendChild(beacon);
+})();
+</script>
+
+
+
+<meta name="robots" content="index,follow,max-snippet:180,max-image-preview:large" />
+<meta name="googlebot" content="index,follow,max-snippet:180,max-image-preview:large" />
+
+
+<script>
+(function() {
+  function markChromeNoSnippet() {
+    var selectors = [
+      '.md-header', '.md-tabs', '.md-sidebar', '.md-search',
+      '.md-footer', '.md-source', '.md-top'
+    ];
+    selectors.forEach(function(selector) {
+      document.querySelectorAll(selector).forEach(function(node) {
+        node.setAttribute('data-nosnippet', '');
+      });
+    });
+  }
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', markChromeNoSnippet);
+  } else {
+    markChromeNoSnippet();
+  }
+})();
+</script>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<meta name="keywords" content="NeurIPS 2026, LLM效率, 大模型智能体推理, KV-Cache管理, 多步调用预测, 分层淘汰策略, 保守预取" />
+
+
+<meta property="article:tag" content="NeurIPS 2026" />
+
+<meta property="article:tag" content="LLM效率" />
+
+<meta property="article:tag" content="大模型智能体推理" />
+
+<meta property="article:tag" content="KV-Cache管理" />
+
+<meta property="article:tag" content="多步调用预测" />
+
+<meta property="article:tag" content="分层淘汰策略" />
+
+<meta property="article:tag" content="保守预取" />
+
+
+
+
+<!-- OpenGraph & Twitter Card -->
+<meta property="og:site_name" content="📚 AI Paper Notes" />
+<meta property="og:type" content="article" />
+<meta property="og:url" content="https://flyme45.github.io/Paper-Notes/NeurIPS2026/llm_efficiency/efficient_serving_for_dynamic_agent_workflows_with_prediction-based_kv-cache_man/" />
+<meta property="og:title" content="[论文解读] Efficient Serving for Dynamic Agent Workflows with Prediction-based KV-Cache Management" />
+<meta property="og:description" content="[NeurIPS 2026][LLM效率][大模型智能体推理] 针对动态多智能体工作流调用顺序不确定导致的KV-Cache管理失效问题，本文提出基于多步预测的PBKV系统，通过融合图拓扑与Prefill语义实现调用概率预测，结合生命周期感知的分层淘汰与保守预取，在保证稳定性的同时显著提升命中率与服务吞吐。" />
+<meta name="twitter:card" content="summary" />
+<meta name="twitter:title" content="[论文解读] Efficient Serving for Dynamic Agent Workflows with Prediction-based KV-Cache Management" />
+<meta name="twitter:description" content="[NeurIPS 2026][LLM效率][大模型智能体推理] 针对动态多智能体工作流调用顺序不确定导致的KV-Cache管理失效问题，本文提出基于多步预测的PBKV系统，通过融合图拓扑与Prefill语义实现调用概率预测，结合生命周期感知的分层淘汰与保守预取，在保证稳定性的同时显著提升命中率与服务吞吐。" />
+
+
+<!-- JSON-LD: Organization (site-wide entity; referenced by @id elsewhere) -->
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "Organization",
+  "@id": "https://papernotes.org/#organization",
+  "name": "AI Paper Notes",
+  "alternateName": "论文笔记",
+  "url": "https://papernotes.org/",
+  "sameAs": [
+    "https://github.com/zhaoyang97/Paper-Notes",
+    "https://en.papernotes.org/"
+  ]
+}
+</script>
+
+<!-- JSON-LD: ScholarlyArticle (paper page) -->
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "ScholarlyArticle",
+  "name": "[\u8bba\u6587\u89e3\u8bfb] Efficient Serving for Dynamic Agent Workflows with Prediction-based KV-Cache Management",
+  "headline": "[\u8bba\u6587\u89e3\u8bfb] Efficient Serving for Dynamic Agent Workflows with Prediction-based KV-Cache Management",
+  "description": "[NeurIPS 2026][LLM\u6548\u7387][\u5927\u6a21\u578b\u667a\u80fd\u4f53\u63a8\u7406] \u9488\u5bf9\u52a8\u6001\u591a\u667a\u80fd\u4f53\u5de5\u4f5c\u6d41\u8c03\u7528\u987a\u5e8f\u4e0d\u786e\u5b9a\u5bfc\u81f4\u7684KV-Cache\u7ba1\u7406\u5931\u6548\u95ee\u9898\uff0c\u672c\u6587\u63d0\u51fa\u57fa\u4e8e\u591a\u6b65\u9884\u6d4b\u7684PBKV\u7cfb\u7edf\uff0c\u901a\u8fc7\u878d\u5408\u56fe\u62d3\u6251\u4e0ePrefill\u8bed\u4e49\u5b9e\u73b0\u8c03\u7528\u6982\u7387\u9884\u6d4b\uff0c\u7ed3\u5408\u751f\u547d\u5468\u671f\u611f\u77e5\u7684\u5206\u5c42\u6dd8\u6c70\u4e0e\u4fdd\u5b88\u9884\u53d6\uff0c\u5728\u4fdd\u8bc1\u7a33\u5b9a\u6027\u7684\u540c\u65f6\u663e\u8457\u63d0\u5347\u547d\u4e2d\u7387\u4e0e\u670d\u52a1\u541e\u5410\u3002",
+  "url": "https://flyme45.github.io/Paper-Notes/NeurIPS2026/llm_efficiency/efficient_serving_for_dynamic_agent_workflows_with_prediction-based_kv-cache_man/",
+  "mainEntityOfPage": "https://flyme45.github.io/Paper-Notes/NeurIPS2026/llm_efficiency/efficient_serving_for_dynamic_agent_workflows_with_prediction-based_kv-cache_man/",
+  "inLanguage": "zh-CN",
+  "isAccessibleForFree": true,
+  "learningResourceType": "AI paper note",
+  "genre": "论文解读",
+  
+  "keywords": "NeurIPS 2026, LLM\u6548\u7387, \u5927\u6a21\u578b\u667a\u80fd\u4f53\u63a8\u7406, KV-Cache\u7ba1\u7406, \u591a\u6b65\u8c03\u7528\u9884\u6d4b, \u5206\u5c42\u6dd8\u6c70\u7b56\u7565, \u4fdd\u5b88\u9884\u53d6",
+  "about": [
+    { "@type": "Thing", "name": "NeurIPS 2026" },
+    { "@type": "Thing", "name": "LLM\u6548\u7387" },
+    { "@type": "Thing", "name": "\u5927\u6a21\u578b\u667a\u80fd\u4f53\u63a8\u7406" },
+    { "@type": "Thing", "name": "KV-Cache\u7ba1\u7406" },
+    { "@type": "Thing", "name": "\u591a\u6b65\u8c03\u7528\u9884\u6d4b" },
+    { "@type": "Thing", "name": "\u5206\u5c42\u6dd8\u6c70\u7b56\u7565" },
+    { "@type": "Thing", "name": "\u4fdd\u5b88\u9884\u53d6" }
+  ],
+  
+  "datePublished": "2026-12-12",
+  "dateModified": "2026-12-12",
+  "author": { "@id": "https://papernotes.org/#organization" },
+  "publisher": { "@id": "https://papernotes.org/#organization" }
+}
+</script>
+
+
+<!-- JSON-LD: BreadcrumbList -->
+
+
+
+
+
+
+
+
+
+
+
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "BreadcrumbList",
+  "itemListElement": [
+    {
+      "@type": "ListItem",
+      "position": 1,
+      "name": "AI Paper Notes",
+      "item": "https://flyme45.github.io/Paper-Notes/"
+    },
+    {
+      "@type": "ListItem",
+      "position": 2,
+      "name": "[\u8bba\u6587\u89e3\u8bfb] Efficient Serving for Dynamic Agent Workflows with Prediction-based KV-Cache Management",
+      "item": "https://flyme45.github.io/Paper-Notes/NeurIPS2026/llm_efficiency/efficient_serving_for_dynamic_agent_workflows_with_prediction-based_kv-cache_man/"
+    }
+  ]
+}
+</script>
+
+
+
+<script>
+(function() {
+  "use strict";
+  var entities = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", "#39": "'" };
+
+  // The index stores HTML-escaped titles; readers usually paste plain text.
+  function titleKey(value) {
+    return value.replace(/&(amp|lt|gt|quot|apos|#39);/g, function(_, entity) {
+      return entities[entity];
+    }).normalize("NFKC").toLowerCase()
+      .replace(/^\s*\[(?:论文解读|paper note)\]\s*/, "")
+      .replace(/[\u00ad\u200b-\u200d\ufeff]/g, "")
+      .replace(/[\p{P}\s]+/gu, " ").trim();
+  }
+
+  var distinctionKeys = new Set([
+    "oral", "spotlight", "highlight", "sac-highlight", "best-paper",
+    "best-student-paper", "best-paper-runner-up", "best-social-impact-paper",
+    "best-resource-paper", "best-theme-paper", "honorable-mention", "outstanding-paper"
+  ]);
+
+  function distinctionKey(query) {
+    var key = titleKey(query).replace(/ /g, "-");
+    if (key === "honourable-mention") key = "honorable-mention";
+    return distinctionKeys.has(key) ? key : "";
+  }
+
+  window.__pnSearchTitle = { key: titleKey, distinction: distinctionKey };
+})();
+</script>
+
+<script>
+(function() {
+  // ── Bilingual query expansion mapping (中↔英) ──
+  var P = [
+    "上下文学习|in-context learning","持续学习|continual learning","课程学习|curriculum learning",
+    "小样本学习|few-shot learning","零样本|zero-shot","元学习|meta-learning",
+    "模仿学习|imitation learning","主动学习|active learning","自监督学习|self-supervised learning",
+    "多任务学习|multi-task learning","迁移学习|transfer learning","强化学习|reinforcement learning",
+    "对比学习|contrastive learning","知识蒸馏|knowledge distillation","联邦学习|federated learning",
+    "微调|fine-tuning","预训练|pre-training","指令微调|instruction tuning",
+    "合成数据|synthetic data","数据增强|data augmentation",
+    "推理|reasoning","空间推理|spatial reasoning","视觉推理|visual reasoning",
+    "幻觉|hallucination","越狱攻击|jailbreak","对齐|alignment","奖励模型|reward model",
+    "偏好优化|preference optimization","推测解码|speculative decoding","长上下文|long context",
+    "知识编辑|knowledge editing","知识图谱|knowledge graph","代码生成|code generation",
+    "多智能体|multi-agent","具身智能|embodied ai","视觉定位|visual grounding",
+    "文生图|text-to-image","视频生成|video generation","新视角合成|novel view synthesis",
+    "运动生成|motion generation","鲁棒性|robustness","对抗攻击|adversarial attack",
+    "差分隐私|differential privacy","可解释性|interpretability","泛化|generalization",
+    "不确定性|uncertainty","异常检测|anomaly detection","因果推理|causal inference",
+    "基础模型|foundation model","世界模型|world model","扩散模型|diffusion model",
+    "目标检测|object detection","语义分割|semantic segmentation","实例分割|instance segmentation",
+    "图像分割|image segmentation","点云|point cloud","深度估计|depth estimation",
+    "光流|optical flow","姿态估计|pose estimation","图像复原|image restoration",
+    "图像生成|image generation","图像编辑|image editing","超分辨率|super-resolution",
+    "视频理解|video understanding","动作识别|action recognition","视觉问答|visual question answering",
+    "文生视频|text-to-video","语音识别|speech recognition","自动驾驶|autonomous driving",
+    "遥感|remote sensing","医学影像|medical imaging","模型压缩|model compression",
+    "量化|quantization","多模态|multi-modal","跨模态|cross-modal",
+    "图神经网络|graph neural network","注意力机制|attention mechanism",
+    "域适应|domain adaptation","领域泛化|domain generalization","分布外|out-of-distribution",
+    "开放词汇|open-vocabulary","人脸识别|face recognition","机器翻译|machine translation",
+    "情感分析|sentiment analysis","文档理解|document understanding","问答|question answering",
+    "轨迹预测|trajectory prediction","图像修复|image inpainting","去噪|denoising",
+    "模型剪枝|model pruning","参数高效微调|parameter-efficient fine-tuning",
+    "灾难性遗忘|catastrophic forgetting","3D目标检测|3d object detection",
+  ];
+  var M = {};
+  P.forEach(function(p) { var s = p.split('|'); M[s[0]] = s[1]; M[s[1]] = s[0]; });
+
+  function expand(q) {
+    var ql = q.toLowerCase().trim();
+    if (M[ql]) return q + ' ' + M[ql];
+    var extra = [], seen = {};
+    for (var t in M) {
+      if (ql.indexOf(t) !== -1 && !seen[M[t]]) { seen[M[t]] = true; extra.push(M[t]); }
+    }
+    return extra.length ? q + ' ' + extra.join(' ') : q;
+  }
+  window.__pnExpand = expand;
+})();
+</script>
+
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="custom" data-md-color-accent="deep-purple">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#efficient-serving-for-dynamic-agent-workflows-with-prediction-based-kv-cache-management" class="md-skip">
+          跳转至
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      
+
+
+<header class="md-header" data-md-component="header" data-nosnippet>
+  <nav class="md-header__inner md-grid" aria-label="页眉">
+    <a href="../../.." title="📚 AI Paper Notes" class="md-header__button md-logo" aria-label="📚 AI Paper Notes" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 21.5c-1.35-.85-3.8-1.5-5.5-1.5-1.65 0-3.35.3-4.75 1.05-.1.05-.15.05-.25.05-.25 0-.5-.25-.5-.5V6c.6-.45 1.25-.75 2-1 1.11-.35 2.33-.5 3.5-.5 1.95 0 4.05.4 5.5 1.5 1.45-1.1 3.55-1.5 5.5-1.5 1.17 0 2.39.15 3.5.5.75.25 1.4.55 2 1v14.6c0 .25-.25.5-.5.5-.1 0-.15 0-.25-.05-1.4-.75-3.1-1.05-4.75-1.05-1.7 0-4.15.65-5.5 1.5M12 8v11.5c1.35-.85 3.8-1.5 5.5-1.5 1.2 0 2.4.15 3.5.5V7c-1.1-.35-2.3-.5-3.5-.5-1.7 0-4.15.65-5.5 1.5m1 3.5c1.11-.68 2.6-1 4.5-1 .91 0 1.76.09 2.5.28V9.23c-.87-.15-1.71-.23-2.5-.23q-2.655 0-4.5.84zm4.5.17c-1.71 0-3.21.26-4.5.79v1.69c1.11-.65 2.6-.99 4.5-.99 1.04 0 1.88.08 2.5.24v-1.5c-.87-.16-1.71-.23-2.5-.23m2.5 2.9c-.87-.16-1.71-.24-2.5-.24-1.83 0-3.33.27-4.5.8v1.69c1.11-.66 2.6-.99 4.5-.99 1.04 0 1.88.08 2.5.24z"/></svg>
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            📚 AI Paper Notes
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              [论文解读] Efficient Serving for Dynamic Agent Workflows with Prediction-based KV-Cache Management
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: light)" data-md-color-scheme="default" data-md-color-primary="custom" data-md-color-accent="deep-purple"  aria-label="切换暗色模式"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="切换暗色模式" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 7a5 5 0 0 1 5 5 5 5 0 0 1-5 5 5 5 0 0 1-5-5 5 5 0 0 1 5-5m0 2a3 3 0 0 0-3 3 3 3 0 0 0 3 3 3 3 0 0 0 3-3 3 3 0 0 0-3-3m0-7 2.39 3.42C13.65 5.15 12.84 5 12 5s-1.65.15-2.39.42zM3.34 7l4.16-.35A7.2 7.2 0 0 0 5.94 8.5c-.44.74-.69 1.5-.83 2.29zm.02 10 1.76-3.77a7.131 7.131 0 0 0 2.38 4.14zM20.65 7l-1.77 3.79a7.02 7.02 0 0 0-2.38-4.15zm-.01 10-4.14.36c.59-.51 1.12-1.14 1.54-1.86.42-.73.69-1.5.83-2.29zM12 22l-2.41-3.44c.74.27 1.55.44 2.41.44.82 0 1.63-.17 2.37-.44z"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: dark)" data-md-color-scheme="slate" data-md-color-primary="indigo" data-md-color-accent="deep-purple"  aria-label="切换亮色模式"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="切换亮色模式" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="m17.75 4.09-2.53 1.94.91 3.06-2.63-1.81-2.63 1.81.91-3.06-2.53-1.94L12.44 4l1.06-3 1.06 3zm3.5 6.91-1.64 1.25.59 1.98-1.7-1.17-1.7 1.17.59-1.98L15.75 11l2.06-.05L18.5 9l.69 1.95zm-2.28 4.95c.83-.08 1.72 1.1 1.19 1.85-.32.45-.66.87-1.08 1.27C15.17 23 8.84 23 4.94 19.07c-3.91-3.9-3.91-10.24 0-14.14.4-.4.82-.76 1.27-1.08.75-.53 1.93.36 1.85 1.19-.27 2.86.69 5.83 2.89 8.02a9.96 9.96 0 0 0 8.02 2.89m-1.64 2.02a12.08 12.08 0 0 1-7.8-3.47c-2.17-2.19-3.33-5-3.49-7.82-2.81 3.14-2.7 7.96.31 10.98 3.02 3.01 7.84 3.12 10.98.31"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    <a class="md-header__button md-icon pn-header-search" href="../../../search/" aria-label="搜论文" title="搜论文 (按 / 快捷搜索)">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+      <span class="pn-header-search__label">搜论文</span>
+      <kbd class="pn-header-search__kbd" aria-hidden="true">/</kbd>
+    </a>
+    
+      <div class="md-header__source">
+        <a href="https://github.com/zhaoyang97/Paper-Notes" title="前往仓库" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    Star on GitHub
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+            
+
+<nav class="md-tabs" aria-label="标签" data-md-component="tabs" data-nosnippet>
+  <div class="md-grid">
+    <ul class="md-tabs__list">
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../EMNLP2026/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  📄 EMNLP2026
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../../.." class="md-tabs__link">
+        
+  
+  
+    
+  
+  🏠 首页
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../AAAI2027/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  🤖 AAAI2027
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../CVPR2026/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  📷 CVPR2026
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../ICLR2026/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  🔬 ICLR2026
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../ECCV2026/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  🎞️ ECCV2026
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../ACL2026/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  💬 ACL2026
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../ICML2026/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  🧪 ICML2026
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../AAAI2026/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  🤖 AAAI2026
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../NeurIPS2025/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  🧠 NeurIPS2025
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../ICCV2025/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  📹 ICCV2025
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../ICML2025/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  🧪 ICML2025
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../ACL2025/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  💬 ACL2025
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../CVPR2025/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  📷 CVPR2025
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../ECCV2024/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  🎞️ ECCV2024
+
+        </a>
+      </li>
+    
+  
+
+      
+    </ul>
+  </div>
+</nav>
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+  
+    
+    
+    <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" data-nosnippet >
+      <div class="md-sidebar__scrollwrap">
+        <div class="md-sidebar__inner">
+          
+
+
+  
+
+
+<nav class="md-nav md-nav--primary md-nav--lifted" aria-label="导航栏" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="../../.." title="📚 AI Paper Notes" class="md-nav__button md-logo" aria-label="📚 AI Paper Notes" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 21.5c-1.35-.85-3.8-1.5-5.5-1.5-1.65 0-3.35.3-4.75 1.05-.1.05-.15.05-.25.05-.25 0-.5-.25-.5-.5V6c.6-.45 1.25-.75 2-1 1.11-.35 2.33-.5 3.5-.5 1.95 0 4.05.4 5.5 1.5 1.45-1.1 3.55-1.5 5.5-1.5 1.17 0 2.39.15 3.5.5.75.25 1.4.55 2 1v14.6c0 .25-.25.5-.5.5-.1 0-.15 0-.25-.05-1.4-.75-3.1-1.05-4.75-1.05-1.7 0-4.15.65-5.5 1.5M12 8v11.5c1.35-.85 3.8-1.5 5.5-1.5 1.2 0 2.4.15 3.5.5V7c-1.1-.35-2.3-.5-3.5-.5-1.7 0-4.15.65-5.5 1.5m1 3.5c1.11-.68 2.6-1 4.5-1 .91 0 1.76.09 2.5.28V9.23c-.87-.15-1.71-.23-2.5-.23q-2.655 0-4.5.84zm4.5.17c-1.71 0-3.21.26-4.5.79v1.69c1.11-.65 2.6-.99 4.5-.99 1.04 0 1.88.08 2.5.24v-1.5c-.87-.16-1.71-.23-2.5-.23m2.5 2.9c-.87-.16-1.71-.24-2.5-.24-1.83 0-3.33.27-4.5.8v1.69c1.11-.66 2.6-.99 4.5-.99 1.04 0 1.88.08 2.5.24z"/></svg>
+
+    </a>
+    📚 AI Paper Notes
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/zhaoyang97/Paper-Notes" title="前往仓库" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    Star on GitHub
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../EMNLP2026/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    📄 EMNLP2026
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../.." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    🏠 首页
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../AAAI2027/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    🤖 AAAI2027
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../CVPR2026/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    📷 CVPR2026
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../ICLR2026/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    🔬 ICLR2026
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../ECCV2026/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    🎞️ ECCV2026
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../ACL2026/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    💬 ACL2026
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../ICML2026/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    🧪 ICML2026
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../AAAI2026/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    🤖 AAAI2026
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../NeurIPS2025/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    🧠 NeurIPS2025
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../ICCV2025/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    📹 ICCV2025
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../ICML2025/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    🧪 ICML2025
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../ACL2025/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    💬 ACL2025
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../CVPR2025/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    📷 CVPR2025
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../ECCV2024/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    🎞️ ECCV2024
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+        </div>
+      </div>
+    </div>
+  
+  
+    
+    
+    <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" data-nosnippet >
+      <div class="md-sidebar__scrollwrap">
+        <div class="md-sidebar__inner">
+          
+
+<nav class="md-nav md-nav--secondary" aria-label="目录">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      目录
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#_1" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        一句话总结
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_2" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        研究背景与动机
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_3" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        方法详解
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_7" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        实验关键数据
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_11" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        亮点与洞察
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_12" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        局限与展望
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_13" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        相关工作与启发
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_14" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        评分
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_15" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        相关论文
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+        </div>
+      </div>
+    </div>
+  
+
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+
+  
+  
+  
+  
+<aside class="paper-seo-summary" aria-label="论文摘要">
+  <p class="paper-seo-summary__desc">[NeurIPS 2026][LLM效率][大模型智能体推理] 针对动态多智能体工作流调用顺序不确定导致的KV-Cache管理失效问题，本文提出基于多步预测的PBKV系统，通过融合图拓扑与Prefill语义实现调用概率预测，结合生命周期感知的分层淘汰与保守预取，在保证稳定性的同时显著提升命中率与服务吞吐。</p>
+  
+  <p class="paper-seo-summary__tags">标签：NeurIPS 2026 · LLM效率 · 大模型智能体推理 · KV-Cache管理 · 多步调用预测 · 分层淘汰策略 · 保守预取</p>
+  
+</aside>
+  
+
+
+                  
+
+  <nav class="md-tags" >
+    
+      
+      
+      
+      
+        <span class="md-tag">NeurIPS 2026</span>
+      
+    
+      
+      
+      
+      
+        <span class="md-tag">LLM效率</span>
+      
+    
+      
+      
+      
+      
+        <span class="md-tag">大模型智能体推理</span>
+      
+    
+      
+      
+      
+      
+        <span class="md-tag">KV-Cache管理</span>
+      
+    
+      
+      
+      
+      
+        <span class="md-tag">多步调用预测</span>
+      
+    
+      
+      
+      
+      
+        <span class="md-tag">分层淘汰策略</span>
+      
+    
+      
+      
+      
+      
+        <span class="md-tag">保守预取</span>
+      
+    
+  </nav>
+
+
+  
+  
+
+
+<h1 id="efficient-serving-for-dynamic-agent-workflows-with-prediction-based-kv-cache-management">Efficient Serving for Dynamic Agent Workflows with Prediction-based KV-Cache Management<a class="headerlink" href="#efficient-serving-for-dynamic-agent-workflows-with-prediction-based-kv-cache-management" title="Permanent link">&para;</a></h1>
+<p><strong>会议</strong>: NeurIPS 2026<br />
+<strong>arXiv</strong>: <a href="https://arxiv.org/abs/2605.06472">2605.06472</a><br />
+<strong>代码</strong>: <a href="https://github.com/whu-dmlab/PBKV">https://github.com/whu-dmlab/PBKV</a><br />
+<strong>领域</strong>: 模型推理与部署<br />
+<strong>关键词</strong>: 大模型智能体推理, KV-Cache管理, 多步调用预测, 分层淘汰策略, 保守预取</p>
+<h2 id="_1">一句话总结<a class="headerlink" href="#_1" title="Permanent link">&para;</a></h2>
+<p>针对动态多智能体工作流调用顺序不确定导致的KV-Cache管理失效问题，本文提出基于多步预测的PBKV系统，通过融合图拓扑与Prefill语义实现调用概率预测，结合生命周期感知的分层淘汰与保守预取，在保证稳定性的同时显著提升命中率与服务吞吐。</p>
+<h2 id="_2">研究背景与动机<a class="headerlink" href="#_2" title="Permanent link">&para;</a></h2>
+<p>在大语言模型（LLM）多智能体系统（如 LangChain、AutoGen 和 MetaGPT）中，复杂任务通常被拆解为多个协同智能体的序列调用（如规划者、代码编写者和测试者），每个智能体以一次单独的 LLM 请求形式执行。在这些工作流中，不同智能体之间高度共享系统提示词、工具描述以及上游智能体累积的多轮上下文，理论上工作流内上下文复用率可超过 90%。然而，受限于 GPU 显存容量，海量长上下文的键值缓存（KV-Cache）极易被淘汰并引发昂贵的重复 Prefill 计算。</p>
+<p>现有的推理引擎（如 vLLM、SGLang）普遍采用最近最少使用（LRU）作为默认淘汰策略，其基于时间局部性的假设与智能体工作流的拓扑结构天然错配。一个智能体的私有缓存可能在重试分支或工具调用期间长达数步保持空闲，却在后续步骤中再次被强依赖，LRU 往往会在这一空闲期内将其过早驱逐。近期针对多智能体的 SOTA 系统（如 KVFlow）尝试利用静态有向无环图（DAG）根据“距下一次执行的静态步数”做缓存淘汰，但这建立在智能体调用顺序先验已知的前提下。在实际的多智能体任务中，工作流高度依赖运行时上下文与环境反馈（如测试失败触发重试回环、检索器根据中间结果动态派生子查询），其调用轨迹具有显著的不确定性，静态调度假设彻底失效。</p>
+<p>将缓存管理从“假设静态未来”转向“动态预测未来”面临两重严峻挑战：一方面，LLM 自回归采样的随机性会导致工作流分支扩散，预测存在天然误差；另一方面，多智能体长上下文的容错代价极高，一旦因预测偏差错误淘汰关键缓存，就会导致数万 token 的前缀全量重算。因此，系统亟需在不确定性预测与严苛惩罚之间取得平衡。<strong>核心 idea：设计预测驱动的 KV-Cache 管理系统 PBKV，通过融合全局调用图拓扑与当前请求 Prefill 语义实现多步调用概率预测，并以“确定性淘汰终止工作流退休缓存”为保底守卫、辅以“仅利用空闲显存与带宽”的保守预取，实现误差鲁棒的高性能动态服务。</strong></p>
+<h2 id="_3">方法详解<a class="headerlink" href="#_3" title="Permanent link">&para;</a></h2>
+<h3 id="_4">整体框架<a class="headerlink" href="#_4" title="Permanent link">&para;</a></h3>
+<p>PBKV 构建在 SGLang 与两级缓存架构（GPU 显存 Radix Tree + 主机内存 HiCache）之上，核心架构由多步工作流预测器、分层缓存淘汰机制和保守缓存预取策略三部分组成。其运作流水线为：当工作流发起请求时，预测器复用 Prefill 的最后一步隐藏状态并结合全局转移图预测未来 <span class="arithmatex">\(K\)</span> 步调用分布；随后，评分引擎计算缓存节点的跨工作流复用分值；在显存紧张时，分层淘汰器优先确定性回收已终止工作流的退休私有缓存，耗尽后再按分值淘汰低价值活跃缓存；同时，保守预取器在纯解码阶段利用闲置显存与 PCIe 带宽将高价值主机缓存静默载入 GPU。</p>
+<pre class="mermaid"><code>%%{init: {'flowchart': {'rankSpacing': 24, 'nodeSpacing': 28, 'padding': 6, 'wrappingWidth': 400}}}%%
+flowchart TD
+    A["客户端智能体请求&lt;br/&gt;包含当前前缀与上下文"] --&gt; B["多步工作流预测器&lt;br/&gt;融合GraphSAGE拓扑+历史Attention+Prefill语义"]
+    B --&gt; C["跨工作流复用评分引擎&lt;br/&gt;结合存活概率衰减计算K步折现复用分"]
+    C --&gt; D{"系统资源状态决策"}
+    D --&gt;|GPU显存吃紧| E["分层缓存淘汰&lt;br/&gt;先清零分退休私有缓存，再按分值淘汰活跃缓存"]
+    D --&gt;|纯解码批次且有空闲带宽| F["保守缓存预取&lt;br/&gt;仅利用空闲显存Sa与PCIe预算Sbw贪心载入"]
+    E --&gt; G["GPU显存与主机HiCache两级存储更新"]
+    F --&gt; G</code></pre>
+<h3 id="_5">关键设计<a class="headerlink" href="#_5" title="Permanent link">&para;</a></h3>
+<p><strong>1. 多步工作流预测器：融合图拓扑与请求语义的前瞻预测</strong>
+传统单步预测器在面对重试回环时极度近视（例如当前处于分析器时仅能预测下一步的代码生成器，从而遗漏两步后的测试器再次调用并错误淘汰测试器缓存）。为此，PBKV 设计了一个约 350K 参数的轻量预测器，在单次前向传播中同时输出未来 <span class="arithmatex">\(K\)</span> 步的调用分布。预测器融合了三路互补信息：首先，针对全局调用图 <span class="arithmatex">\(G=(V, E)\)</span>，利用两层 GraphSAGE 聚合离线转移矩阵学出拓扑感知嵌入 <span class="arithmatex">\(\mathbf{H}^{(2)}\)</span>，赋予每个智能体局部结构先验；其次，利用缩放点积注意力机制，以当前智能体嵌入为 Query 对前序调用轨迹做加权汇总，精准区分不同调用路径到达同一节点的状态差异；最后，直接复用 LLM Prefill 阶段最后一个 token 的 Post-norm 隐藏状态 <span class="arithmatex">\(\mathbf{x}\)</span>，通过单层线性投影提取请求级细粒度语义。三者拼接后经双层 MLP 一次性输出未来 <span class="arithmatex">\(K\)</span> 步的概率向量，既避免了自回归误差累积，又将预测延迟压低至毫秒级（1024 批次仅耗时 1.56 ms）。</p>
+<p><strong>2. 跨工作流聚合与多步折现的复用评分机制</strong>
+为了精准度量每一个缓存节点 <span class="arithmatex">\(c\)</span> 的复用价值，PBKV 将全局共享前缀和私有分支纳入统一的数学框架。系统为每个活跃工作流 <span class="arithmatex">\(w\)</span> 记录缓存访问指示向量 <span class="arithmatex">\(A_w(c) \in \{0, 1\}^{|V|}\)</span>，并结合预测器输出的未来第 <span class="arithmatex">\(k\)</span> 步智能体概率向量 <span class="arithmatex">\(P_w^{(k)}\)</span>。考虑到预测跨度越远可靠性越低，且工作流在中间步存在终止可能，PBKV 引入置信度衰减因子 <span class="arithmatex">\(\gamma &lt; 1\)</span> 以及基于单步终止概率 <span class="arithmatex">\(p_{w,\langle\text{END}\rangle}^{(j)}\)</span> 的累积存活概率 <span class="arithmatex">\(s_w^{(k)} = \prod_{j=1}^{k-1}(1 - p_{w,\langle\text{END}\rangle}^{(j)})\)</span>。缓存节点 <span class="arithmatex">\(c\)</span> 的 <span class="arithmatex">\(K\)</span> 步综合复用分定义为：</p>
+<div class="arithmatex">\[\mathrm{Score}(c) = \sum_{k=1}^{K}\gamma^{k-1}\sum_{w \in \mathcal{W}^{\text{act}}(c)} s_w^{(k)} \cdot A_w(c)^{\top} P_w^{(k)}\]</div>
+<p>该式天然具备多重优良特性：对于全局共享前缀或高频智能体描述，<span class="arithmatex">\(|\mathcal{W}^{\text{act}}(c)|\)</span> 较大且被多个分支命中，外层求和自发给予其极高的保留优先级；对于私有缓存，其分值完全随所属工作流未来的调用概率动态升降。</p>
+<p><strong>3. 生命周期感知的分层淘汰策略：确定性守卫与概率排序结合</strong>
+面对不可避免的预测误差，若单纯依靠概率分值排序淘汰，偶发的极端偏差可能导致灾难性重算。PBKV 提出分层淘汰理念：当工作流执行结束并向服务器上报终止后，其留存在 Radix Tree 中的私有缓存被标记为“退休缓存”（Retired Cache）。由于已终止工作流绝无可能再次访问其私有上下文，这类缓存的复用概率在物理上为严格确定的 0。因此，淘汰器严格执行两级流水：当触发显存置换时，优先清退所有退休缓存（内部按历史访问工作流数量降序保底共享前缀）；唯有当退休缓存全部耗尽后，才由基于 <span class="arithmatex">\(\mathrm{Score}(c)\)</span> 的活跃缓存淘汰机制接管。这种“确定性保底 + 概率前瞻”的架构为系统构筑了鲁棒防线，理论上保证了淘汰损失随预测误差满足 Lipschitz 连续衰减。</p>
+<p><strong>4. 零显存挤占与零带宽争用的保守预取机制</strong>
+预取本质上是以确定性的调度与传输开销博取概率性的未来命中收益。在动态工作流中，激进地淘汰现有活跃缓存来腾挪预取空间极易导致“双重惩罚”——既误删了原本即将命中的缓存，又载入了预测错误的无用数据。为此，PBKV 恪守保守预取原则：首先，预取目标容量 <span class="arithmatex">\(S_a\)</span> 严格限制在当前物理空闲显存与退休缓存释放空间的并集内，坚决不主动驱逐任何活跃缓存；其次，预取操作仅在不含 Prefill 请求的纯解码批次（在实测中占比超过 90%）中触发，并将传输体积严格约束在单步解码时间内由平均 PCIe 带宽所能承载的上限 <span class="arithmatex">\(S_{bw} = \mathrm{Bandwidth} \times \mathrm{StepDuration}\)</span> 之内，最终预算定为 <span class="arithmatex">\(S = \min\{S_a, S_{bw}\}\)</span>。在主机内存候选节点的选择上，系统直接复用单步复用价值 Value(c) 进行轻量贪心选取，以极低开销将热点数据隐蔽搬运至 GPU。</p>
+<h3 id="_6">一个完整示例<a class="headerlink" href="#_6" title="Permanent link">&para;</a></h3>
+<p>以代码生成工作流（包含规划者 Planner、代码编写者 Coder、测试分析者 Analyzer、单元测试者 Tester）为例，当 Tester 发现测试未通过并触发重试回环时：
+1. 当前执行节点为 Analyzer，正向 LLM 发送错误日志。传统 LRU 观察到 Tester 的私有上下文已空闲数个请求，在显存压力下倾向于将其换出。
+2. PBKV 预测器提取当前 Prefill 隐藏状态与历史转移轨迹，预测未来第 1 步为 Coder、第 2 步大概率重新调用 Tester（<span class="arithmatex">\(k=2\)</span> 时命中概率高达 0.82）。
+3. 评分引擎依据式 (2)，将 Tester 缓存的第 2 步概率经 <span class="arithmatex">\(\gamma=0.7\)</span> 与存活概率折现后计入分值，使其 <span class="arithmatex">\(\mathrm{Score}\)</span> 显著高于其他已完成任务的陈旧缓存。
+4. 当显存饱和时，分层淘汰器首先识别并批量注销另一个已正常交付任务的 Coder/Tester 私有退休缓存，当前任务的 Tester 关键上下文被稳稳锁定在显存中。
+5. 紧随其后的 Coder 与 Tester 请求实现 100% 前缀缓存命中，避免了数万 token 的错误跟踪上下文重重 Prefill，端到端执行延迟大幅压缩。</p>
+<h2 id="_7">实验关键数据<a class="headerlink" href="#_7" title="Permanent link">&para;</a></h2>
+<h3 id="_8">主实验<a class="headerlink" href="#_8" title="Permanent link">&para;</a></h3>
+<p>实验在配备 8× NVIDIA A6000（48GB）、两级存储比例配置为 1:1 的集群上进行，评测模型涵盖 Qwen3-14B 和 Qwen3-32B（TP=2）。在代表动态循环的 HoVer+LangChain（并发 72）和 SWE-bench+AutoGen（并发 24），以及代表静态 DAG 的 FinanceBench+CrewAI（并发 48）上进行系统级对比。</p>
+<table>
+<thead>
+<tr>
+<th>工作负载</th>
+<th>基础模型</th>
+<th>调度策略</th>
+<th>端到端延迟 (s) ↓</th>
+<th>单智能体 TTFT (s) ↓</th>
+<th>显存命中率 (%) ↑</th>
+<th>相对LRU加速比</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>HoVer + LangChain</strong><br/>(动态迭代优化回环)</td>
+<td>Qwen3-32B</td>
+<td>LRU<br/>PBKV-LAE<br/>PBKV-HE<br/><strong>Full PBKV</strong></td>
+<td>189.66<br/>146.67<br/>108.86<br/><strong>102.60</strong></td>
+<td>16.65<br/>11.83<br/>8.95<br/><strong>8.22</strong></td>
+<td>27.09<br/>44.91<br/>66.01<br/><strong>69.10</strong></td>
+<td>1.00×<br/>1.29×<br/>1.74×<br/><strong>1.85×</strong></td>
+</tr>
+<tr>
+<td>HoVer + LangChain</td>
+<td>Qwen3-14B</td>
+<td>LRU<br/>Full PBKV</td>
+<td>139.59<br/><strong>76.15</strong></td>
+<td>10.90<br/><strong>5.50</strong></td>
+<td>28.79<br/><strong>68.29</strong></td>
+<td>1.00×<br/><strong>1.83×</strong></td>
+</tr>
+<tr>
+<td><strong>SWE-bench + AutoGen</strong><br/>(动态重试回环)</td>
+<td>Qwen3-32B</td>
+<td>LRU<br/>Full PBKV</td>
+<td>271.90<br/><strong>160.18</strong></td>
+<td>5.04<br/><strong>2.27</strong></td>
+<td>46.34<br/><strong>79.94</strong></td>
+<td>1.00×<br/><strong>1.70×</strong></td>
+</tr>
+<tr>
+<td>SWE-bench + AutoGen</td>
+<td>Qwen3-14B</td>
+<td>LRU<br/>Full PBKV</td>
+<td>214.74<br/><strong>118.61</strong></td>
+<td>4.18<br/><strong>2.05</strong></td>
+<td>48.53<br/><strong>77.07</strong></td>
+<td>1.00×<br/><strong>1.81×</strong></td>
+</tr>
+<tr>
+<td><strong>FinanceBench + CrewAI</strong><br/>(静态工作流)</td>
+<td>Qwen3-32B</td>
+<td>LRU<br/>KVFlow (SOTA)<br/><strong>Full PBKV</strong></td>
+<td>130.34<br/>101.57<br/><strong>80.53</strong></td>
+<td>12.93<br/>9.91<br/><strong>8.00</strong></td>
+<td>27.95<br/>39.87<br/><strong>53.44</strong></td>
+<td>1.00×<br/>1.28×<br/><strong>1.62×</strong></td>
+</tr>
+</tbody>
+</table>
+<h3 id="_9">消融实验<a class="headerlink" href="#_9" title="Permanent link">&para;</a></h3>
+<p>基于 HoVer + LangChain 与 Qwen3-32B（并发度 72）对核心组件进行逐级解耦分析：</p>
+<table>
+<thead>
+<tr>
+<th>变体配置</th>
+<th>端到端延迟 (s)</th>
+<th>单智能体 TTFT (s)</th>
+<th>显存命中率 (%)</th>
+<th>核心机制贡献说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Full PBKV</strong></td>
+<td><strong>102.60 ± 7.28</strong></td>
+<td><strong>8.22 ± 0.71</strong></td>
+<td><strong>69.10 ± 2.23</strong></td>
+<td>完整系统，叠加保守预取带来额外 3.09% 命中增益</td>
+</tr>
+<tr>
+<td>PBKV-HE (无预取)</td>
+<td>108.86 ± 6.93</td>
+<td>8.95 ± 0.74</td>
+<td>66.01 ± 2.79</td>
+<td>去掉预取，依靠分层淘汰保持稳健领先</td>
+</tr>
+<tr>
+<td>PBKV-LAE (仅生命周期)</td>
+<td>146.67 ± 6.73</td>
+<td>11.83 ± 0.74</td>
+<td>44.91 ± 2.20</td>
+<td>仅淘汰已终止任务缓存，失去对活跃缓存的前瞻识别能力</td>
+</tr>
+<tr>
+<td>LRU 基线</td>
+<td>189.66 ± 4.70</td>
+<td>16.65 ± 0.78</td>
+<td>27.09 ± 1.16</td>
+<td>无工作流感知，缓存命中率处于极低水平</td>
+</tr>
+</tbody>
+</table>
+<h3 id="_10">关键发现<a class="headerlink" href="#_10" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>分层淘汰是性能跃升的主动力</strong>：单纯引入生命周期管理（PBKV-LAE）即可将命中率从 27.09% 拉升至 44.91%，而结合多步预测评分（PBKV-HE）后命中率直接跃升至 66.01%，说明区分“确定无用”与“概率低价值”是应对长尾显存压力的关键。</li>
+<li><strong>静态工作流上依旧击败 SOTA</strong>：在静态场景（FinanceBench）中，PBKV 相比假定静态 DAG 的前沿基线 KVFlow，端到端延迟降低 20.7%（从 101.57s 降至 80.53s），命中率高出 13.57 个百分点。其优势源于跨工作流的流行度聚合机制，能够自然保护多任务共享的公用热点节点，而非仅仅度量单个任务内部的最短步数。</li>
+<li><strong>前瞻步长存在明确拐点</strong>：预测步长敏感性实验表明，<span class="arithmatex">\(K=3\)</span> 达到最优平衡；<span class="arithmatex">\(K=1\)</span> 陷入近视导致回环无法收益，而 <span class="arithmatex">\(K&gt;3\)</span> 随着长程预测误差扩大导致评分被噪声稀释。</li>
+</ul>
+<h2 id="_11">亮点与洞察<a class="headerlink" href="#_11" title="Permanent link">&para;</a></h2>
+<ul>
+<li><strong>确定性守卫与概率推演解耦</strong>：将不可避免的预测误差隔离在安全沙盒内——只有在确定性无用的退休缓存被完全排空后，概率模型才介入活跃缓存排序；预取操作更被严格限定在空闲资源内部，彻底杜绝激进投机引发的系统劣化反噬。</li>
+<li><strong>隐式特征零成本复用</strong>：巧妙复用 LLM Prefill 计算输出的最后一位 token Post-norm 状态作为预测语义输入，在不增加额外特征提取开销的前提下为图拓扑补齐了特定请求的意图偏置。</li>
+<li><strong>严格的理论平滑性保证</strong>：从理论上证明了 PBKV 缓存淘汰损失相对于预测误差的 Lipschitz 连续性，确立了悔标界（Regret Bound）随预测误差线性衰减的数学底线。</li>
+</ul>
+<h2 id="_12">局限与展望<a class="headerlink" href="#_12" title="Permanent link">&para;</a></h2>
+<ul>
+<li><strong>跨框架消息传递语义的泛化适配</strong>：当前系统对不同智能体间缓存继承关系（如智能体间上下文覆盖、私有状态屏蔽等机制）采用相对通用的访问指示向量 <span class="arithmatex">\(A_w(c)\)</span>，不同工作流引擎的深层协议差异需要定制映射规则。</li>
+<li><strong>任务专用预测器的冷启动依赖</strong>：GraphSAGE 预测器需在特定工作流的历史调用轨迹上进行离线小样本训练，在完全未知的全新工作流拓扑上泛化能力有限。</li>
+<li><strong>未来方向</strong>：探索零样本或跨工作流迁移能力的元学习预测器，并将动态显存分配与全局推测执行（Speculative Decoding / Speculative Action）实现端到端联合调度。</li>
+</ul>
+<h2 id="_13">相关工作与启发<a class="headerlink" href="#_13" title="Permanent link">&para;</a></h2>
+<ul>
+<li><strong>vs LRU (vLLM / SGLang)</strong>：传统 LRU 盲目依据时间局部性淘汰缓存，在智能体长步数轮询与重试回环中极易误杀关键上下文；PBKV 以多步工作流结构预测替代时间局部性，大幅提升稳态阶段命中率。</li>
+<li><strong>vs KVFlow (NeurIPS 2025)</strong>：KVFlow 依赖静态工作流 DAG 与确定性执行步数计算，在动态重试回环中完全瘫痪；PBKV 通过融合图结构与 Prefill 语义实现动态分支概率预测，不仅完美支持动态回环，还在静态场景下凭借跨工作流热度聚合反超 KVFlow。</li>
+<li><strong>vs Continuum (ICLR 2026 Workshop)</strong>：Continuum 仅针对单智能体 ReAct 工具调用通过经验 TTL 锁住缓存，无法感知复杂多智能体协同层面的状态转移与多步分支；PBKV 实现了工作流级别的全局视界协同。</li>
+</ul>
+<h2 id="_14">评分<a class="headerlink" href="#_14" title="Permanent link">&para;</a></h2>
+<ul>
+<li>新颖性: ⭐⭐⭐⭐⭐ [首次提出针对动态智能体工作流的多步预测与分层保底 KV-Cache 治理框架，理论与机制高度完备]</li>
+<li>实验充分度: ⭐⭐⭐⭐⭐ [覆盖动态/静态多种典型框架与工作负载，包含严密消融、敏感性探究及完整的调度开销分析]</li>
+<li>写作质量: ⭐⭐⭐⭐⭐ [逻辑严丝合缝，动机到设计的闭环极具说服力，图表呈现清晰规范]</li>
+<li>价值: ⭐⭐⭐⭐⭐ [切中大模型智能体落地面临的长上下文显存瓶颈与推理延迟痛点，具备显著的工程落地价值]</li>
+</ul>
+<!-- RELATED:START -->
+
+<div class="related-papers">
+<h2 id="_15">相关论文<a class="headerlink" href="#_15" title="Permanent link">&para;</a></h2>
+<ul>
+<li><a href="https://papernotes.org/NeurIPS2026/llm_efficiency/patchkv_weight_space_compensation_of_kv_cache/">[NeurIPS 2026] PatchKV: Weight-Space Compensation of KV Cache</a></li>
+<li><a href="https://papernotes.org/NeurIPS2026/llm_efficiency/multi_token_residual_prediction/">[NeurIPS 2026] Multi-Token Residual Prediction</a></li>
+<li><a href="../../../ICML2026/llm_efficiency/graphflow_a_graph-based_workflow_management_for_efficient_llm-agent_serving/">[ICML 2026] GraphFlow: A Graph-Based Workflow Management for Efficient LLM-Agent Serving</a></li>
+<li><a href="https://papernotes.org/NeurIPS2026/llm_efficiency/reformulating_kv_cache_eviction_problem_for_long-context_llm_inference/">[NeurIPS 2026] Reformulating KV Cache Eviction Problem for Long-Context LLM Inference</a></li>
+<li><a href="https://papernotes.org/NeurIPS2026/llm_efficiency/memory_inception_latent-space_kv_cache_manipulation_for_steering_llms/">[NeurIPS 2026] Memory Inception: Latent-Space KV Cache Manipulation for Steering LLMs</a></li>
+</ul>
+</div>
+<!-- RELATED:END -->
+
+
+
+
+
+
+
+  
+  
+
+
+
+
+
+
+                
+
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  回到页面顶部
+</button>
+        
+      </main>
+      
+        
+<footer class="md-footer" data-nosnippet>
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      
+<div class="md-copyright personal-attribution">
+  
+  <div class="personal-attribution__original">✨本站笔记由 AI 辅助生成，仅供学术参考，如有错误欢迎指正</div>
+  
+  <div class="personal-attribution__row">
+    <span class="personal-attribution__label">内容来源</span>
+    <span>基于 <a href="https://github.com/zhaoyang97/Paper-Notes">Paper-Notes · zhaoyang97</a></span>
+    <span class="personal-attribution__divider" aria-hidden="true">·</span>
+    <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/">CC BY-NC-SA 4.0</a>
+    <span class="personal-attribution__divider" aria-hidden="true">·</span>
+    <a href="../../../MyNotes/about/">版权与来源说明</a>
+  </div>
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+      <div class="md-progress" data-md-component="progress" role="progressbar"></div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "../../..", "features": ["navigation.instant", "navigation.instant.progress", "navigation.tabs", "navigation.sections", "navigation.indexes", "navigation.top", "navigation.prune", "content.code.copy", "toc.follow"], "search": "../../../assets/javascripts/workers/search.2c215733.min.js", "tags": null, "translations": {"clipboard.copied": "\u5df2\u590d\u5236", "clipboard.copy": "\u590d\u5236", "search.result.more.one": "\u5728\u8be5\u9875\u4e0a\u8fd8\u6709 1 \u4e2a\u7b26\u5408\u6761\u4ef6\u7684\u7ed3\u679c", "search.result.more.other": "\u5728\u8be5\u9875\u4e0a\u8fd8\u6709 # \u4e2a\u7b26\u5408\u6761\u4ef6\u7684\u7ed3\u679c", "search.result.none": "\u6ca1\u6709\u627e\u5230\u7b26\u5408\u6761\u4ef6\u7684\u7ed3\u679c", "search.result.one": "\u627e\u5230 1 \u4e2a\u7b26\u5408\u6761\u4ef6\u7684\u7ed3\u679c", "search.result.other": "# \u4e2a\u7b26\u5408\u6761\u4ef6\u7684\u7ed3\u679c", "search.result.placeholder": "\u952e\u5165\u4ee5\u5f00\u59cb\u641c\u7d22", "search.result.term.missing": "\u7f3a\u5c11", "select.version": "\u9009\u62e9\u5f53\u524d\u7248\u672c"}, "version": null}</script>
+    
+    
+
+      <script src="../../../assets/javascripts/bundle.d7400e89.min.js"></script>
+      
+        <script src="../../../javascripts/title-link.js"></script>
+      
+        <script src="../../../javascripts/mathjax.js"></script>
+      
+        <script src="https://unpkg.com/mathjax@3.2.2/es5/tex-mml-chtml.js"></script>
+      
+        <script src="../../../javascripts/search-page.js"></script>
+      
+    
+
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/mathjax/3.2.2/es5/tex-mml-chtml.min.js"></script>
+
+
+  </body>
+</html>

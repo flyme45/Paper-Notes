@@ -1,0 +1,2522 @@
+
+<!doctype html>
+<html lang="zh" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="[NeurIPS 2026][视频生成][双向稀疏注意力 / 视频扩散模型 / DiT训练加速 / 动态统计阈值 / 查询剪枝] 针对视频扩散 Transformer（DiT）长序列训练中注意力计算开销占比超 90% 的瓶颈，本文提出首个正交解耦的“查询-键值双向稀疏注意力”（BSA）框架，通过时空局部语义查询剪枝与基于统计分布的动态自适应 KV 块选择，在保证甚至提升生成质量的前提下实现最高 20× 计算量削减与 17.79× 训练注意力加速。">
+      
+      
+      
+        <link rel="canonical" href="https://flyme45.github.io/Paper-Notes/NeurIPS2026/video_generation/bidirectional_sparse_attention_for_faster_video_diffusion_training/">
+      
+      
+      
+      
+        
+      
+      
+      <link rel="icon" href="../../../assets/favicon.svg">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.7.7">
+    
+    
+
+  <title>[论文解读] Bidirectional Sparse Attention for Faster Video Diffusion Training</title>
+
+    
+      <link rel="stylesheet" href="../../../assets/stylesheets/main.ec1eaa64.min.css">
+      
+        
+        <link rel="stylesheet" href="../../../assets/stylesheets/palette.ab4e12ef.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+    
+    
+      <link rel="stylesheet" href="../../../stylesheets/personal-attribution.css">
+    
+      <link rel="stylesheet" href="../../../stylesheets/extra.css">
+    
+    <script>__md_scope=new URL("../../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+
+<meta name="msvalidate.01" content="114D58B390D11BE882DB17E9BF9BF2F2" />
+
+
+
+
+<script data-site-url="https://flyme45.github.io/Paper-Notes/"
+        data-analytics-token="addbd9c7107a490092d47711a630688f">
+(function() {
+  var analyticsConfig = document.currentScript.dataset;
+  var canonicalHost = new URL(analyticsConfig.siteUrl).hostname;
+  if (window.location.hostname !== canonicalHost) return;
+
+  var beacon = document.createElement('script');
+  beacon.src = 'https://static.cloudflareinsights.com/beacon.min.js';
+  beacon.dataset.cfBeacon = JSON.stringify({
+    token: analyticsConfig.analyticsToken
+  });
+  document.head.appendChild(beacon);
+})();
+</script>
+
+
+
+<meta name="robots" content="index,follow,max-snippet:180,max-image-preview:large" />
+<meta name="googlebot" content="index,follow,max-snippet:180,max-image-preview:large" />
+
+
+<script>
+(function() {
+  function markChromeNoSnippet() {
+    var selectors = [
+      '.md-header', '.md-tabs', '.md-sidebar', '.md-search',
+      '.md-footer', '.md-source', '.md-top'
+    ];
+    selectors.forEach(function(selector) {
+      document.querySelectorAll(selector).forEach(function(node) {
+        node.setAttribute('data-nosnippet', '');
+      });
+    });
+  }
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', markChromeNoSnippet);
+  } else {
+    markChromeNoSnippet();
+  }
+})();
+</script>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<meta name="keywords" content="NeurIPS 2026, 视频生成, 双向稀疏注意力 / 视频扩散模型 / DiT训练加速 / 动态统计阈值 / 查询剪枝" />
+
+
+<meta property="article:tag" content="NeurIPS 2026" />
+
+<meta property="article:tag" content="视频生成" />
+
+<meta property="article:tag" content="双向稀疏注意力 / 视频扩散模型 / DiT训练加速 / 动态统计阈值 / 查询剪枝" />
+
+
+
+
+<!-- OpenGraph & Twitter Card -->
+<meta property="og:site_name" content="📚 AI Paper Notes" />
+<meta property="og:type" content="article" />
+<meta property="og:url" content="https://flyme45.github.io/Paper-Notes/NeurIPS2026/video_generation/bidirectional_sparse_attention_for_faster_video_diffusion_training/" />
+<meta property="og:title" content="[论文解读] Bidirectional Sparse Attention for Faster Video Diffusion Training" />
+<meta property="og:description" content="[NeurIPS 2026][视频生成][双向稀疏注意力 / 视频扩散模型 / DiT训练加速 / 动态统计阈值 / 查询剪枝] 针对视频扩散 Transformer（DiT）长序列训练中注意力计算开销占比超 90% 的瓶颈，本文提出首个正交解耦的“查询-键值双向稀疏注意力”（BSA）框架，通过时空局部语义查询剪枝与基于统计分布的动态自适应 KV 块选择，在保证甚至提升生成质量的前提下实现最高 20× 计算量削减与 17.79× 训练注意力加速。" />
+<meta name="twitter:card" content="summary" />
+<meta name="twitter:title" content="[论文解读] Bidirectional Sparse Attention for Faster Video Diffusion Training" />
+<meta name="twitter:description" content="[NeurIPS 2026][视频生成][双向稀疏注意力 / 视频扩散模型 / DiT训练加速 / 动态统计阈值 / 查询剪枝] 针对视频扩散 Transformer（DiT）长序列训练中注意力计算开销占比超 90% 的瓶颈，本文提出首个正交解耦的“查询-键值双向稀疏注意力”（BSA）框架，通过时空局部语义查询剪枝与基于统计分布的动态自适应 KV 块选择，在保证甚至提升生成质量的前提下实现最高 20× 计算量削减与 17.79× 训练注意力加速。" />
+
+
+<!-- JSON-LD: Organization (site-wide entity; referenced by @id elsewhere) -->
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "Organization",
+  "@id": "https://papernotes.org/#organization",
+  "name": "AI Paper Notes",
+  "alternateName": "论文笔记",
+  "url": "https://papernotes.org/",
+  "sameAs": [
+    "https://github.com/zhaoyang97/Paper-Notes",
+    "https://en.papernotes.org/"
+  ]
+}
+</script>
+
+<!-- JSON-LD: ScholarlyArticle (paper page) -->
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "ScholarlyArticle",
+  "name": "[\u8bba\u6587\u89e3\u8bfb] Bidirectional Sparse Attention for Faster Video Diffusion Training",
+  "headline": "[\u8bba\u6587\u89e3\u8bfb] Bidirectional Sparse Attention for Faster Video Diffusion Training",
+  "description": "[NeurIPS 2026][\u89c6\u9891\u751f\u6210][\u53cc\u5411\u7a00\u758f\u6ce8\u610f\u529b / \u89c6\u9891\u6269\u6563\u6a21\u578b / DiT\u8bad\u7ec3\u52a0\u901f / \u52a8\u6001\u7edf\u8ba1\u9608\u503c / \u67e5\u8be2\u526a\u679d] \u9488\u5bf9\u89c6\u9891\u6269\u6563 Transformer\uff08DiT\uff09\u957f\u5e8f\u5217\u8bad\u7ec3\u4e2d\u6ce8\u610f\u529b\u8ba1\u7b97\u5f00\u9500\u5360\u6bd4\u8d85 90% \u7684\u74f6\u9888\uff0c\u672c\u6587\u63d0\u51fa\u9996\u4e2a\u6b63\u4ea4\u89e3\u8026\u7684\u201c\u67e5\u8be2-\u952e\u503c\u53cc\u5411\u7a00\u758f\u6ce8\u610f\u529b\u201d\uff08BSA\uff09\u6846\u67b6\uff0c\u901a\u8fc7\u65f6\u7a7a\u5c40\u90e8\u8bed\u4e49\u67e5\u8be2\u526a\u679d\u4e0e\u57fa\u4e8e\u7edf\u8ba1\u5206\u5e03\u7684\u52a8\u6001\u81ea\u9002\u5e94 KV \u5757\u9009\u62e9\uff0c\u5728\u4fdd\u8bc1\u751a\u81f3\u63d0\u5347\u751f\u6210\u8d28\u91cf\u7684\u524d\u63d0\u4e0b\u5b9e\u73b0\u6700\u9ad8 20\u00d7 \u8ba1\u7b97\u91cf\u524a\u51cf\u4e0e 17.79\u00d7 \u8bad\u7ec3\u6ce8\u610f\u529b\u52a0\u901f\u3002",
+  "url": "https://flyme45.github.io/Paper-Notes/NeurIPS2026/video_generation/bidirectional_sparse_attention_for_faster_video_diffusion_training/",
+  "mainEntityOfPage": "https://flyme45.github.io/Paper-Notes/NeurIPS2026/video_generation/bidirectional_sparse_attention_for_faster_video_diffusion_training/",
+  "inLanguage": "zh-CN",
+  "isAccessibleForFree": true,
+  "learningResourceType": "AI paper note",
+  "genre": "论文解读",
+  
+  "keywords": "NeurIPS 2026, \u89c6\u9891\u751f\u6210, \u53cc\u5411\u7a00\u758f\u6ce8\u610f\u529b / \u89c6\u9891\u6269\u6563\u6a21\u578b / DiT\u8bad\u7ec3\u52a0\u901f / \u52a8\u6001\u7edf\u8ba1\u9608\u503c / \u67e5\u8be2\u526a\u679d",
+  "about": [
+    { "@type": "Thing", "name": "NeurIPS 2026" },
+    { "@type": "Thing", "name": "\u89c6\u9891\u751f\u6210" },
+    { "@type": "Thing", "name": "\u53cc\u5411\u7a00\u758f\u6ce8\u610f\u529b / \u89c6\u9891\u6269\u6563\u6a21\u578b / DiT\u8bad\u7ec3\u52a0\u901f / \u52a8\u6001\u7edf\u8ba1\u9608\u503c / \u67e5\u8be2\u526a\u679d" }
+  ],
+  
+  "datePublished": "2026-12-12",
+  "dateModified": "2026-12-12",
+  "author": { "@id": "https://papernotes.org/#organization" },
+  "publisher": { "@id": "https://papernotes.org/#organization" }
+}
+</script>
+
+
+<!-- JSON-LD: BreadcrumbList -->
+
+
+
+
+
+
+
+
+
+
+
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "BreadcrumbList",
+  "itemListElement": [
+    {
+      "@type": "ListItem",
+      "position": 1,
+      "name": "AI Paper Notes",
+      "item": "https://flyme45.github.io/Paper-Notes/"
+    },
+    {
+      "@type": "ListItem",
+      "position": 2,
+      "name": "[\u8bba\u6587\u89e3\u8bfb] Bidirectional Sparse Attention for Faster Video Diffusion Training",
+      "item": "https://flyme45.github.io/Paper-Notes/NeurIPS2026/video_generation/bidirectional_sparse_attention_for_faster_video_diffusion_training/"
+    }
+  ]
+}
+</script>
+
+
+
+<script>
+(function() {
+  "use strict";
+  var entities = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", "#39": "'" };
+
+  // The index stores HTML-escaped titles; readers usually paste plain text.
+  function titleKey(value) {
+    return value.replace(/&(amp|lt|gt|quot|apos|#39);/g, function(_, entity) {
+      return entities[entity];
+    }).normalize("NFKC").toLowerCase()
+      .replace(/^\s*\[(?:论文解读|paper note)\]\s*/, "")
+      .replace(/[\u00ad\u200b-\u200d\ufeff]/g, "")
+      .replace(/[\p{P}\s]+/gu, " ").trim();
+  }
+
+  var distinctionKeys = new Set([
+    "oral", "spotlight", "highlight", "sac-highlight", "best-paper",
+    "best-student-paper", "best-paper-runner-up", "best-social-impact-paper",
+    "best-resource-paper", "best-theme-paper", "honorable-mention", "outstanding-paper"
+  ]);
+
+  function distinctionKey(query) {
+    var key = titleKey(query).replace(/ /g, "-");
+    if (key === "honourable-mention") key = "honorable-mention";
+    return distinctionKeys.has(key) ? key : "";
+  }
+
+  window.__pnSearchTitle = { key: titleKey, distinction: distinctionKey };
+})();
+</script>
+
+<script>
+(function() {
+  // ── Bilingual query expansion mapping (中↔英) ──
+  var P = [
+    "上下文学习|in-context learning","持续学习|continual learning","课程学习|curriculum learning",
+    "小样本学习|few-shot learning","零样本|zero-shot","元学习|meta-learning",
+    "模仿学习|imitation learning","主动学习|active learning","自监督学习|self-supervised learning",
+    "多任务学习|multi-task learning","迁移学习|transfer learning","强化学习|reinforcement learning",
+    "对比学习|contrastive learning","知识蒸馏|knowledge distillation","联邦学习|federated learning",
+    "微调|fine-tuning","预训练|pre-training","指令微调|instruction tuning",
+    "合成数据|synthetic data","数据增强|data augmentation",
+    "推理|reasoning","空间推理|spatial reasoning","视觉推理|visual reasoning",
+    "幻觉|hallucination","越狱攻击|jailbreak","对齐|alignment","奖励模型|reward model",
+    "偏好优化|preference optimization","推测解码|speculative decoding","长上下文|long context",
+    "知识编辑|knowledge editing","知识图谱|knowledge graph","代码生成|code generation",
+    "多智能体|multi-agent","具身智能|embodied ai","视觉定位|visual grounding",
+    "文生图|text-to-image","视频生成|video generation","新视角合成|novel view synthesis",
+    "运动生成|motion generation","鲁棒性|robustness","对抗攻击|adversarial attack",
+    "差分隐私|differential privacy","可解释性|interpretability","泛化|generalization",
+    "不确定性|uncertainty","异常检测|anomaly detection","因果推理|causal inference",
+    "基础模型|foundation model","世界模型|world model","扩散模型|diffusion model",
+    "目标检测|object detection","语义分割|semantic segmentation","实例分割|instance segmentation",
+    "图像分割|image segmentation","点云|point cloud","深度估计|depth estimation",
+    "光流|optical flow","姿态估计|pose estimation","图像复原|image restoration",
+    "图像生成|image generation","图像编辑|image editing","超分辨率|super-resolution",
+    "视频理解|video understanding","动作识别|action recognition","视觉问答|visual question answering",
+    "文生视频|text-to-video","语音识别|speech recognition","自动驾驶|autonomous driving",
+    "遥感|remote sensing","医学影像|medical imaging","模型压缩|model compression",
+    "量化|quantization","多模态|multi-modal","跨模态|cross-modal",
+    "图神经网络|graph neural network","注意力机制|attention mechanism",
+    "域适应|domain adaptation","领域泛化|domain generalization","分布外|out-of-distribution",
+    "开放词汇|open-vocabulary","人脸识别|face recognition","机器翻译|machine translation",
+    "情感分析|sentiment analysis","文档理解|document understanding","问答|question answering",
+    "轨迹预测|trajectory prediction","图像修复|image inpainting","去噪|denoising",
+    "模型剪枝|model pruning","参数高效微调|parameter-efficient fine-tuning",
+    "灾难性遗忘|catastrophic forgetting","3D目标检测|3d object detection",
+  ];
+  var M = {};
+  P.forEach(function(p) { var s = p.split('|'); M[s[0]] = s[1]; M[s[1]] = s[0]; });
+
+  function expand(q) {
+    var ql = q.toLowerCase().trim();
+    if (M[ql]) return q + ' ' + M[ql];
+    var extra = [], seen = {};
+    for (var t in M) {
+      if (ql.indexOf(t) !== -1 && !seen[M[t]]) { seen[M[t]] = true; extra.push(M[t]); }
+    }
+    return extra.length ? q + ' ' + extra.join(' ') : q;
+  }
+  window.__pnExpand = expand;
+})();
+</script>
+
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="custom" data-md-color-accent="deep-purple">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#bidirectional-sparse-attention-for-faster-video-diffusion-training" class="md-skip">
+          跳转至
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      
+
+
+<header class="md-header" data-md-component="header" data-nosnippet>
+  <nav class="md-header__inner md-grid" aria-label="页眉">
+    <a href="../../.." title="📚 AI Paper Notes" class="md-header__button md-logo" aria-label="📚 AI Paper Notes" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 21.5c-1.35-.85-3.8-1.5-5.5-1.5-1.65 0-3.35.3-4.75 1.05-.1.05-.15.05-.25.05-.25 0-.5-.25-.5-.5V6c.6-.45 1.25-.75 2-1 1.11-.35 2.33-.5 3.5-.5 1.95 0 4.05.4 5.5 1.5 1.45-1.1 3.55-1.5 5.5-1.5 1.17 0 2.39.15 3.5.5.75.25 1.4.55 2 1v14.6c0 .25-.25.5-.5.5-.1 0-.15 0-.25-.05-1.4-.75-3.1-1.05-4.75-1.05-1.7 0-4.15.65-5.5 1.5M12 8v11.5c1.35-.85 3.8-1.5 5.5-1.5 1.2 0 2.4.15 3.5.5V7c-1.1-.35-2.3-.5-3.5-.5-1.7 0-4.15.65-5.5 1.5m1 3.5c1.11-.68 2.6-1 4.5-1 .91 0 1.76.09 2.5.28V9.23c-.87-.15-1.71-.23-2.5-.23q-2.655 0-4.5.84zm4.5.17c-1.71 0-3.21.26-4.5.79v1.69c1.11-.65 2.6-.99 4.5-.99 1.04 0 1.88.08 2.5.24v-1.5c-.87-.16-1.71-.23-2.5-.23m2.5 2.9c-.87-.16-1.71-.24-2.5-.24-1.83 0-3.33.27-4.5.8v1.69c1.11-.66 2.6-.99 4.5-.99 1.04 0 1.88.08 2.5.24z"/></svg>
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            📚 AI Paper Notes
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              [论文解读] Bidirectional Sparse Attention for Faster Video Diffusion Training
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: light)" data-md-color-scheme="default" data-md-color-primary="custom" data-md-color-accent="deep-purple"  aria-label="切换暗色模式"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="切换暗色模式" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 7a5 5 0 0 1 5 5 5 5 0 0 1-5 5 5 5 0 0 1-5-5 5 5 0 0 1 5-5m0 2a3 3 0 0 0-3 3 3 3 0 0 0 3 3 3 3 0 0 0 3-3 3 3 0 0 0-3-3m0-7 2.39 3.42C13.65 5.15 12.84 5 12 5s-1.65.15-2.39.42zM3.34 7l4.16-.35A7.2 7.2 0 0 0 5.94 8.5c-.44.74-.69 1.5-.83 2.29zm.02 10 1.76-3.77a7.131 7.131 0 0 0 2.38 4.14zM20.65 7l-1.77 3.79a7.02 7.02 0 0 0-2.38-4.15zm-.01 10-4.14.36c.59-.51 1.12-1.14 1.54-1.86.42-.73.69-1.5.83-2.29zM12 22l-2.41-3.44c.74.27 1.55.44 2.41.44.82 0 1.63-.17 2.37-.44z"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: dark)" data-md-color-scheme="slate" data-md-color-primary="indigo" data-md-color-accent="deep-purple"  aria-label="切换亮色模式"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="切换亮色模式" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="m17.75 4.09-2.53 1.94.91 3.06-2.63-1.81-2.63 1.81.91-3.06-2.53-1.94L12.44 4l1.06-3 1.06 3zm3.5 6.91-1.64 1.25.59 1.98-1.7-1.17-1.7 1.17.59-1.98L15.75 11l2.06-.05L18.5 9l.69 1.95zm-2.28 4.95c.83-.08 1.72 1.1 1.19 1.85-.32.45-.66.87-1.08 1.27C15.17 23 8.84 23 4.94 19.07c-3.91-3.9-3.91-10.24 0-14.14.4-.4.82-.76 1.27-1.08.75-.53 1.93.36 1.85 1.19-.27 2.86.69 5.83 2.89 8.02a9.96 9.96 0 0 0 8.02 2.89m-1.64 2.02a12.08 12.08 0 0 1-7.8-3.47c-2.17-2.19-3.33-5-3.49-7.82-2.81 3.14-2.7 7.96.31 10.98 3.02 3.01 7.84 3.12 10.98.31"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    <a class="md-header__button md-icon pn-header-search" href="../../../search/" aria-label="搜论文" title="搜论文 (按 / 快捷搜索)">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+      <span class="pn-header-search__label">搜论文</span>
+      <kbd class="pn-header-search__kbd" aria-hidden="true">/</kbd>
+    </a>
+    
+      <div class="md-header__source">
+        <a href="https://github.com/zhaoyang97/Paper-Notes" title="前往仓库" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    Star on GitHub
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+            
+
+<nav class="md-tabs" aria-label="标签" data-md-component="tabs" data-nosnippet>
+  <div class="md-grid">
+    <ul class="md-tabs__list">
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../EMNLP2026/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  📄 EMNLP2026
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../../.." class="md-tabs__link">
+        
+  
+  
+    
+  
+  🏠 首页
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../AAAI2027/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  🤖 AAAI2027
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../CVPR2026/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  📷 CVPR2026
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../ICLR2026/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  🔬 ICLR2026
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../ECCV2026/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  🎞️ ECCV2026
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../ACL2026/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  💬 ACL2026
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../ICML2026/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  🧪 ICML2026
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../AAAI2026/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  🤖 AAAI2026
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../NeurIPS2025/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  🧠 NeurIPS2025
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../ICCV2025/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  📹 ICCV2025
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../ICML2025/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  🧪 ICML2025
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../ACL2025/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  💬 ACL2025
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../CVPR2025/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  📷 CVPR2025
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../ECCV2024/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  🎞️ ECCV2024
+
+        </a>
+      </li>
+    
+  
+
+      
+    </ul>
+  </div>
+</nav>
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+  
+    
+    
+    <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" data-nosnippet >
+      <div class="md-sidebar__scrollwrap">
+        <div class="md-sidebar__inner">
+          
+
+
+  
+
+
+<nav class="md-nav md-nav--primary md-nav--lifted" aria-label="导航栏" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="../../.." title="📚 AI Paper Notes" class="md-nav__button md-logo" aria-label="📚 AI Paper Notes" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 21.5c-1.35-.85-3.8-1.5-5.5-1.5-1.65 0-3.35.3-4.75 1.05-.1.05-.15.05-.25.05-.25 0-.5-.25-.5-.5V6c.6-.45 1.25-.75 2-1 1.11-.35 2.33-.5 3.5-.5 1.95 0 4.05.4 5.5 1.5 1.45-1.1 3.55-1.5 5.5-1.5 1.17 0 2.39.15 3.5.5.75.25 1.4.55 2 1v14.6c0 .25-.25.5-.5.5-.1 0-.15 0-.25-.05-1.4-.75-3.1-1.05-4.75-1.05-1.7 0-4.15.65-5.5 1.5M12 8v11.5c1.35-.85 3.8-1.5 5.5-1.5 1.2 0 2.4.15 3.5.5V7c-1.1-.35-2.3-.5-3.5-.5-1.7 0-4.15.65-5.5 1.5m1 3.5c1.11-.68 2.6-1 4.5-1 .91 0 1.76.09 2.5.28V9.23c-.87-.15-1.71-.23-2.5-.23q-2.655 0-4.5.84zm4.5.17c-1.71 0-3.21.26-4.5.79v1.69c1.11-.65 2.6-.99 4.5-.99 1.04 0 1.88.08 2.5.24v-1.5c-.87-.16-1.71-.23-2.5-.23m2.5 2.9c-.87-.16-1.71-.24-2.5-.24-1.83 0-3.33.27-4.5.8v1.69c1.11-.66 2.6-.99 4.5-.99 1.04 0 1.88.08 2.5.24z"/></svg>
+
+    </a>
+    📚 AI Paper Notes
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/zhaoyang97/Paper-Notes" title="前往仓库" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    Star on GitHub
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../EMNLP2026/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    📄 EMNLP2026
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../.." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    🏠 首页
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../AAAI2027/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    🤖 AAAI2027
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../CVPR2026/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    📷 CVPR2026
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../ICLR2026/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    🔬 ICLR2026
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../ECCV2026/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    🎞️ ECCV2026
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../ACL2026/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    💬 ACL2026
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../ICML2026/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    🧪 ICML2026
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../AAAI2026/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    🤖 AAAI2026
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../NeurIPS2025/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    🧠 NeurIPS2025
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../ICCV2025/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    📹 ICCV2025
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../ICML2025/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    🧪 ICML2025
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../ACL2025/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    💬 ACL2025
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../CVPR2025/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    📷 CVPR2025
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../ECCV2024/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    🎞️ ECCV2024
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+        </div>
+      </div>
+    </div>
+  
+  
+    
+    
+    <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" data-nosnippet >
+      <div class="md-sidebar__scrollwrap">
+        <div class="md-sidebar__inner">
+          
+
+<nav class="md-nav md-nav--secondary" aria-label="目录">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      目录
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#_1" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        一句话总结
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_2" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        研究背景与动机
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_3" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        方法详解
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_8" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        实验关键数据
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_12" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        亮点与洞察
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_13" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        局限与展望
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_14" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        相关工作与启发
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_15" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        评分
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_16" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        相关论文
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+        </div>
+      </div>
+    </div>
+  
+
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+
+  
+  
+  
+  
+<aside class="paper-seo-summary" aria-label="论文摘要">
+  <p class="paper-seo-summary__desc">[NeurIPS 2026][视频生成][双向稀疏注意力 / 视频扩散模型 / DiT训练加速 / 动态统计阈值 / 查询剪枝] 针对视频扩散 Transformer（DiT）长序列训练中注意力计算开销占比超 90% 的瓶颈，本文提出首个正交解耦的“查询-键值双向稀疏注意力”（BSA）框架，通过时空局部语义查询剪枝与基于统计分布的动态自适应 KV 块选择，在保证甚至提升生成质量的前提下实现最高 20× 计算量削减与 17.79× 训练注意力加速。</p>
+  
+  <p class="paper-seo-summary__tags">标签：NeurIPS 2026 · 视频生成 · 双向稀疏注意力 / 视频扩散模型 / DiT训练加速 / 动态统计阈值 / 查询剪枝</p>
+  
+</aside>
+  
+
+
+                  
+
+  <nav class="md-tags" >
+    
+      
+      
+      
+      
+        <span class="md-tag">NeurIPS 2026</span>
+      
+    
+      
+      
+      
+      
+        <span class="md-tag">视频生成</span>
+      
+    
+      
+      
+      
+      
+        <span class="md-tag">双向稀疏注意力 / 视频扩散模型 / DiT训练加速 / 动态统计阈值 / 查询剪枝</span>
+      
+    
+  </nav>
+
+
+  
+  
+
+
+<h1 id="bidirectional-sparse-attention-for-faster-video-diffusion-training">Bidirectional Sparse Attention for Faster Video Diffusion Training<a class="headerlink" href="#bidirectional-sparse-attention-for-faster-video-diffusion-training" title="Permanent link">&para;</a></h1>
+<p><strong>会议</strong>: NeurIPS 2026<br />
+<strong>arXiv</strong>: <a href="https://arxiv.org/abs/2509.01085">2509.01085</a><br />
+<strong>领域</strong>: 视频生成<br />
+<strong>关键词</strong>: 双向稀疏注意力 / 视频扩散模型 / DiT训练加速 / 动态统计阈值 / 查询剪枝</p>
+<h2 id="_1">一句话总结<a class="headerlink" href="#_1" title="Permanent link">&para;</a></h2>
+<p>针对视频扩散 Transformer（DiT）长序列训练中注意力计算开销占比超 90% 的瓶颈，本文提出首个正交解耦的“查询-键值双向稀疏注意力”（BSA）框架，通过时空局部语义查询剪枝与基于统计分布的动态自适应 KV 块选择，在保证甚至提升生成质量的前提下实现最高 20× 计算量削减与 17.79× 训练注意力加速。</p>
+<h2 id="_2">研究背景与动机<a class="headerlink" href="#_2" title="Permanent link">&para;</a></h2>
+<p>随着 Sora、Wan2.1、CogVideoX 等视频扩散 Transformer（Video DiT）的发展，模型在生成高分辨率、长时程视频方面展现出强大的物理与视觉连贯性。然而，生成一段仅数秒的高清视频片段，其 3D 时空 Latent 便会展平成数十万个 Token（例如 157 帧 768×1280 分辨率下达 153,600 个 Token）。在全注意力（Full Attention）机制下，计算复杂度随序列长度呈二次方增长（<span class="arithmatex">\(\mathcal{O}(L^2)\)</span>），导致注意力计算占据了视频扩散模型总体训练开销的 90% 以上，极大制约了模型向超长时长与超高分辨率的扩展训练。</p>
+<p>现存的高效注意力工作（如 MoBA、VSA、NSA 等）主要借鉴大语言模型（LLM）的思路，仅对 Key-Value（KV）端进行稀疏化建模，假设每个查询只需检索少量全局关键上下文。然而，这种单向剪枝忽略了视频数据内在的“双向冗余”（Bilateral Redundancy）：视频在连续帧之间以及单帧的局部空间区域内存在极高的时空重叠，大量 Query 在注意力特征图上的权重分布高度雷同，对静态背景等冗余区域造成了海量的重复点积计算。此外，现有方法多依赖预设的固定稀疏模式或固定 Top-<span class="arithmatex">\(k\)</span> 截断，无法适应视频在不同训练步数、不同内容复杂度下的“动态稀疏”（Dynamic Sparsity），极易引发欠选择导致的伪影或过选择引发的计算浪费。</p>
+<p>针对上述瓶颈，本文的核心切入点是打破仅剪枝 KV 的传统定势，将稀疏化正交扩展至 Query 侧，并结合数据分布动态调整 KV 预算。<strong>核心 idea：提出双向稀疏注意力（BSA）架构，通过 3D 局部块内相似度剪除时空冗余 Query 并用中心输出近似回填，同时基于块间相似度统计分布动态设定阈值筛选全局显著 KV 块，实现长序列视频 DiT 的无损端到端双向训练加速。</strong></p>
+<h2 id="_3">方法详解<a class="headerlink" href="#_3" title="Permanent link">&para;</a></h2>
+<h3 id="_4">整体框架<a class="headerlink" href="#_4" title="Permanent link">&para;</a></h3>
+<p>BSA 针对输入形状为 <span class="arithmatex">\((T, H, W)\)</span> 的视频潜变量特征，首先将其划分为 3D 时空长方体块（Cuboid Blocks），以保留局部的物理邻近性并适配现代 GPU（如 FlashAttention 块调度）的硬件执行效率。随后，注意力计算沿着“查询侧”与“键值侧”双向解耦展开：在 Query 侧，算法评估块内所有 Token 与中心代表 Token 的语义余弦相似度，将高相似度的信息冗余 Query 剔除，仅保留低相似度的显著 Token 进入注意力运算，计算完成后再利用中心 Token 输出对被裁剪位置进行特征回填（Token Filling）；在 KV 侧，算法计算查询块与候选 KV 块之间的宏观注意力分数，并依据全局统计分布自适应计算动态保留阈值，贪心累加直至满足重要性预算。两部分正交融合，由定制的 Triton 算子完成前后向高效块级并行计算。</p>
+<pre class="mermaid"><code>%%{init: {'flowchart': {'rankSpacing': 24, 'nodeSpacing': 28, 'padding': 6, 'wrappingWidth': 400}}}%%
+flowchart TD
+    A["输入视频 Latent&lt;br/&gt;(T, H, W) 展平长序列"] --&gt; B["3D 块划分与索引重排&lt;br/&gt;保持时空局部邻域结构"]
+    B --&gt; C["1. 时空查询剪枝与特征回填&lt;br/&gt;中心 Token 相似度评估与去冗余"]
+    B --&gt; D["2. 统计动态自适应键值筛选&lt;br/&gt;块间相关性与正态分位数阈值"]
+    C --&gt; E["双向稀疏矩阵与 Triton 硬件对齐算子&lt;br/&gt;跳过非活跃块，显存与计算双重加速"]
+    D --&gt; E
+    E --&gt; F["输出完整时空特征&lt;br/&gt;无损生成高分辨率视频"]</code></pre>
+<h3 id="_5">关键设计<a class="headerlink" href="#_5" title="Permanent link">&para;</a></h3>
+<p><strong>1. 时空查询剪枝与特征回填：消除跨帧与局部背景的重复计算</strong>
+在视频序列中，相邻帧之间和单帧背景区域内的 Query 向量高度重复，在全注意力机制下会产生几乎相同的注意力分布图。针对这一单向稀疏无法触及的瓶颈，BSA 在 3D 块内引入基于特征差异度的剪除机制。对于大小为 <span class="arithmatex">\(B = (C_t, C_h, C_w)\)</span> 的第 <span class="arithmatex">\(b\)</span> 个 Query 块 <span class="arithmatex">\(Q_c^{(b)}\)</span>，选取其时空中心 Token <span class="arithmatex">\(q_c^{(b)}\)</span> 作为块锚点（为更精细捕获局部差异，进一步引入小窗口 <span class="arithmatex">\((w_t, w_h, w_w)\)</span> 划分）。若块内某 Token <span class="arithmatex">\(q_i\)</span> 与中心 Token 的余弦相似度极高，则表明该位置承载的信息可被中心 Token 充分代表；反之，与中心 Token 差异较大的特征（即边缘、前景运动等）必须保留。算法按非相似度对块内 Token 降序排列，仅保留前 <span class="arithmatex">\(r\)</span> 比例的差异化 Token：
+$<span class="arithmatex">\(Q^{s}=\bigcup_{b=1}^{N}\left\{q_{i}\in Q_{c}^{(b)}\;\middle|\;\operatorname{rank}_{b}\big(1-\cos(q_{c}^{(b)},q_{i})\big)\leq\lceil r\cdot|Q_{c}^{(b)}|\rceil\right\}\)</span>$
+计算完成后，输出序列维度被压缩为 <span class="arithmatex">\(rL\)</span>。为了与后续 DiT 残差连接的原始序列维度严格对齐，BSA 设计了 Token Filling 机制：被剪除的 Token 既然与中心 Token 高度同质，其对应的注意力输出亦可直接由该中心 Token 计算完成的注意力特征直接近似复制填回，从而在 <span class="arithmatex">\(\mathcal{O}(L) + \mathcal{O}(L \log B)\)</span> 的极低排序开销下实现无损重构。</p>
+<p><strong>2. 统计动态自适应键值筛选：打破固定Top-k在时空波动下的刚性失真</strong>
+不同时空区域的 Query 对上下文信息的依赖范围差异巨大，前景快速移动的主体需要跨越全序列的全局交互，而平缓背景只需要局部联系；若采用固定的剪枝比例或固定 <span class="arithmatex">\(k\)</span> 个 KV 块，常会导致复杂区域信息欠采样产生瑕疵，或平坦区域冗余保留拖慢计算。BSA 提出基于块间注意力分数统计分布的动态自适应阈值机制。针对各块间的粗粒度注意力得分 <span class="arithmatex">\(S_b\)</span>，模型利用其均值和标准差构建动态门控阈值 <span class="arithmatex">\(p\)</span>：
+$<span class="arithmatex">\(p=\operatorname{mean}(S_{b})+\operatorname{std}(S_{b})\cdot U(1-k/n)\)</span>$
+其中 <span class="arithmatex">\(U(\cdot)\)</span> 为分位数函数，<span class="arithmatex">\(n\)</span> 为总块数，<span class="arithmatex">\(k\)</span> 为期望的目标候选容量。随后，对于每个具体的 Query 块 <span class="arithmatex">\(i\)</span>，算法以最小索引集合 <span class="arithmatex">\(S_i\)</span> 贪心纳入相关度最高的 KV 块，直至其注意力权重的归一化累加值达到或超过自适应阈值 <span class="arithmatex">\(p\)</span>：
+$<span class="arithmatex">\(\min |S_{i}|\quad\text{s.t.}\quad\sum_{(i,j)\in S_{i}}\frac{\exp(Q_{i}K_{j}^{\top})}{\sum_{j^{\prime}}\exp(Q_{i}K_{j^{\prime}}^{\top})}\geq p\)</span>$
+该统计策略使得保留的 KV 块数量随输入内容的实际语义丰富度动态伸缩，从数学上保证了复杂关键内容不失真，平缓低熵内容最大化稀疏。</p>
+<p><strong>3. 双向稀疏矩阵与 Triton 硬件对齐算子：将算法稀疏度真实兑现为训练加速</strong>
+单纯的理论 FLOPs 降低如果缺乏硬件对齐的底层实现，往往会因非连续显存访问和分支发散导致实际运行变慢。BSA 为前后向计算开发了专用的 Triton 块稀疏算子。算子将稀疏矩阵组织为 GPU SM 友好的 Tile 结构：在 Query 侧通过紧凑连续索引映射处理变长块，在 KV 侧利用 <span class="arithmatex">\(q2k\_num\)</span> 和 <span class="arithmatex">\(q2k\_index\)</span> 索引张量为每个 Query 块按需指派需加载的 KV 块。在前向传播中，未被选中的块在硬件层面被直接跳过（Skip Tile），彻底规避无用计算与显存加载；在反向传播中，算子沿用完全对称的重排序反向散射逻辑计算梯度，兼顾 FlashAttention 级的吞吐与精确的反向梯度流。</p>
+<h3 id="_6">一个完整示例<a class="headerlink" href="#_6" title="Permanent link">&para;</a></h3>
+<p>以一段典型视频特征为例，假设经 VAE 编码后的时空序列尺寸为 <span class="arithmatex">\(61 \times 448 \times 832\)</span>，总序列长度为 <span class="arithmatex">\(L = 23,296\)</span> 个 Token：
+1. <strong>3D 分块</strong>：按 <span class="arithmatex">\((4, 4, 4)\)</span> 尺寸划分为 3D 块，同时在内部采用 <span class="arithmatex">\((2, 2, 2)\)</span> 窗口确定局部中心锚点；
+2. <strong>Query 剪枝</strong>：块内评估余弦距离，设定保留率 <span class="arithmatex">\(r=0.5\)</span>，原本 23,296 个 Query 被实时剔除 50% 的背景冗余特征，仅剩 11,648 个代表性 Query 参与注意力打分；
+3. <strong>KV 动态选择</strong>：计算块间得分分布，统计动态阈值 <span class="arithmatex">\(p\)</span> 自适应将每个 Query 块关联的平均 KV 块比例收敛至全量的 <span class="arithmatex">\(14\%\)</span>，综合稀疏度提升至 <span class="arithmatex">\(0.93\)</span>；
+4. <strong>注意力计算与回填</strong>：Triton 算子仅在稀疏激活的掩码块上计算点积，耗时削减至全注意力的 <span class="arithmatex">\(1/12.85\)</span>；计算输出后，11,648 个剪除位置由所属中心 Token 的输出瞬间填充对齐，无缝传递给后续 Feed-Forward 层。</p>
+<h3 id="_7">损失函数 / 训练策略<a class="headerlink" href="#_7" title="Permanent link">&para;</a></h3>
+<p>BSA 完全保持原有的流匹配（Flow Matching）或扩散均方误差损失（Diffusion MSE Loss），无需引入额外的辅助正则项。为保证模型从头训练（From-Scratch）的数值稳定性，模型设计了<strong>退火稀疏度训练调度（Annealed Attention Sparsity Schedule）</strong>：
+- 在初始训练阶段（前若干步）采用 100% 全注意力以稳定初始表征建立；
+- 随后每隔 30 个 step，稀疏度平滑递增 0.03，直至达到设定的最大稀疏上限（如 0.90 ~ 0.95）；
+- 在 Sparse KV 中，Top-<span class="arithmatex">\(k\)</span> 块候选从全量平滑衰减至 <span class="arithmatex">\(0.1 \times\)</span> 总块数，使动态统计阈值平滑收敛，最终完成 30,000 steps 的稳定收敛。</p>
+<h2 id="_8">实验关键数据<a class="headerlink" href="#_8" title="Permanent link">&para;</a></h2>
+<h3 id="_9">主实验<a class="headerlink" href="#_9" title="Permanent link">&para;</a></h3>
+<p>在 Wan2.1-1.3B 模型上，对不同时空分辨率和 Token 规模展开端到端从头预训练，基于 VBench 基准对比全注意力与 BSA：</p>
+<table>
+<thead>
+<tr>
+<th>序列分辨率与 Token 规模</th>
+<th>方法</th>
+<th>稀疏度</th>
+<th>文本一致性 (TextConsis) ↑</th>
+<th>背景一致性 (BGConsis) ↑</th>
+<th>图像质量 (ImageQual) ↑</th>
+<th>主体一致性 (SubConsist) ↑</th>
+<th>FLOPs ↓</th>
+<th>注意力训练加速比 ↑</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>61×448×832 (23,296 tokens)</td>
+<td>Full Attention</td>
+<td>-</td>
+<td>32.71%</td>
+<td>95.12%</td>
+<td>64.33%</td>
+<td>92.34%</td>
+<td><span class="arithmatex">\(1.51 \times 10^{12}\)</span></td>
+<td>1.00× (基准)</td>
+</tr>
+<tr>
+<td>61×448×832 (23,296 tokens)</td>
+<td><strong>BSA (Ours)</strong></td>
+<td><strong>0.93</strong></td>
+<td><strong>32.79%</strong></td>
+<td><strong>95.22%</strong></td>
+<td>64.29%</td>
+<td><strong>92.39%</strong></td>
+<td><strong><span class="arithmatex">\(1.05 \times 10^{11}\)</span></strong></td>
+<td><strong>12.85×</strong></td>
+</tr>
+<tr>
+<td>157×768×1280 (153,600 tokens)</td>
+<td>Full Attention</td>
+<td>-</td>
+<td>34.76%</td>
+<td>93.26%</td>
+<td>65.91%</td>
+<td>93.79%</td>
+<td><span class="arithmatex">\(6.99 \times 10^{13}\)</span></td>
+<td>1.00× (基准)</td>
+</tr>
+<tr>
+<td>157×768×1280 (153,600 tokens)</td>
+<td><strong>BSA (Ours)</strong></td>
+<td><strong>0.95</strong></td>
+<td><strong>34.93%</strong></td>
+<td><strong>93.41%</strong></td>
+<td><strong>66.03%</strong></td>
+<td><strong>94.13%</strong></td>
+<td><strong><span class="arithmatex">\(3.49 \times 10^{12}\)</span></strong></td>
+<td><strong>17.79×</strong></td>
+</tr>
+</tbody>
+</table>
+<p>在免训练推理（Training-Free Inference）配置下，BSA 在 23K 与 153K Token 下分别取得 4.6× 和 6.2× 的端到端推理加速，且各项 VBench 指标均持平或略优于 Full Attention 基线。</p>
+<p>与相关稀疏注意力基线的横向对比如下：</p>
+<table>
+<thead>
+<tr>
+<th>序列规模</th>
+<th>方法</th>
+<th>稀疏度</th>
+<th>文本一致性 ↑</th>
+<th>背景一致性 ↑</th>
+<th>图像质量 ↑</th>
+<th>主体一致性 ↑</th>
+<th>FLOPs ↓</th>
+<th>加速比 ↑</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>23,296 tokens</td>
+<td>MoBA</td>
+<td>0.80</td>
+<td>32.56%</td>
+<td>95.14%</td>
+<td>64.14%</td>
+<td>92.05%</td>
+<td><span class="arithmatex">\(3.02 \times 10^{11}\)</span></td>
+<td>1.2×</td>
+</tr>
+<tr>
+<td>23,296 tokens</td>
+<td>VSA</td>
+<td>0.87</td>
+<td>32.65%</td>
+<td>95.03%</td>
+<td>64.25%</td>
+<td>92.21%</td>
+<td><span class="arithmatex">\(1.96 \times 10^{11}\)</span></td>
+<td>4.5×</td>
+</tr>
+<tr>
+<td>23,296 tokens</td>
+<td><strong>BSA (Ours)</strong></td>
+<td><strong>0.93</strong></td>
+<td><strong>32.79%</strong></td>
+<td><strong>95.22%</strong></td>
+<td><strong>64.29%</strong></td>
+<td><strong>92.39%</strong></td>
+<td><strong><span class="arithmatex">\(1.05 \times 10^{11}\)</span></strong></td>
+<td><strong>12.85×</strong></td>
+</tr>
+<tr>
+<td>153,600 tokens</td>
+<td>MoBA</td>
+<td>0.80</td>
+<td>34.34%</td>
+<td>93.05%</td>
+<td>65.34%</td>
+<td>93.49%</td>
+<td><span class="arithmatex">\(2.62 \times 10^{12}\)</span></td>
+<td>2.3×</td>
+</tr>
+<tr>
+<td>153,600 tokens</td>
+<td>VSA</td>
+<td>0.87</td>
+<td>34.72%</td>
+<td>93.22%</td>
+<td>65.87%</td>
+<td>93.72%</td>
+<td><span class="arithmatex">\(4.54 \times 10^{11}\)</span></td>
+<td>6.2×</td>
+</tr>
+<tr>
+<td>153,600 tokens</td>
+<td><strong>BSA (Ours)</strong></td>
+<td><strong>0.95</strong></td>
+<td><strong>34.93%</strong></td>
+<td><strong>93.41%</strong></td>
+<td><strong>66.03%</strong></td>
+<td><strong>94.13%</strong></td>
+<td><strong><span class="arithmatex">\(3.49 \times 10^{12}\)</span></strong></td>
+<td><strong>17.79×</strong></td>
+</tr>
+</tbody>
+</table>
+<h3 id="_10">消融实验<a class="headerlink" href="#_10" title="Permanent link">&para;</a></h3>
+<p>在 23,296 tokens 序列长度下对 Query 剪枝与 KV 统计筛选各组件进行系统消融：</p>
+<table>
+<thead>
+<tr>
+<th>组件配置</th>
+<th>设定分支</th>
+<th>稀疏度</th>
+<th>验证损失 (Val Loss) ↓</th>
+<th>文本一致性 ↑</th>
+<th>背景一致性 ↑</th>
+<th>图像质量 ↑</th>
+<th>主体一致性 ↑</th>
+<th>FLOPs ↓</th>
+<th>加速比 ↑</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Sparse Query 单独</strong></td>
+<td>基础块剪枝 (Original)</td>
+<td>0.50</td>
+<td>0.211</td>
+<td>32.83%</td>
+<td>95.25%</td>
+<td>64.34%</td>
+<td>92.44%</td>
+<td><span class="arithmatex">\(7.5 \times 10^{11}\)</span></td>
+<td>1.96×</td>
+</tr>
+<tr>
+<td><strong>Sparse Query 单独</strong></td>
+<td>带小窗口机制 (w/ Window)</td>
+<td>0.50</td>
+<td>0.208</td>
+<td>32.85%</td>
+<td>95.29%</td>
+<td>64.36%</td>
+<td>92.44%</td>
+<td><span class="arithmatex">\(7.5 \times 10^{11}\)</span></td>
+<td>1.98×</td>
+</tr>
+<tr>
+<td><strong>Sparse KV 单独</strong></td>
+<td>固定阈值 (Original)</td>
+<td>0.86</td>
+<td>0.210</td>
+<td>32.84%</td>
+<td>95.24%</td>
+<td>64.30%</td>
+<td>92.41%</td>
+<td><span class="arithmatex">\(2.1 \times 10^{11}\)</span></td>
+<td>6.05×</td>
+</tr>
+<tr>
+<td><strong>Sparse KV 单独</strong></td>
+<td>统计动态阈值 (w/ Statistic)</td>
+<td>0.89</td>
+<td>0.209</td>
+<td>32.82%</td>
+<td>95.25%</td>
+<td>64.28%</td>
+<td>92.42%</td>
+<td><span class="arithmatex">\(1.67 \times 10^{11}\)</span></td>
+<td>6.12×</td>
+</tr>
+<tr>
+<td><strong>Full Attention</strong></td>
+<td>-</td>
+<td>0.00</td>
+<td>0.213</td>
+<td>32.71%</td>
+<td>95.12%</td>
+<td>64.33%</td>
+<td>92.34%</td>
+<td><span class="arithmatex">\(1.51 \times 10^{12}\)</span></td>
+<td>1.00×</td>
+</tr>
+<tr>
+<td><strong>BSA 完整方案</strong></td>
+<td><strong>Sparse Query + KV</strong></td>
+<td><strong>0.93</strong></td>
+<td><strong>0.212</strong></td>
+<td><strong>32.79%</strong></td>
+<td><strong>95.22%</strong></td>
+<td><strong>64.29%</strong></td>
+<td><strong>92.39%</strong></td>
+<td><strong><span class="arithmatex">\(1.73 \times 10^{11}\)</span></strong></td>
+<td><strong>12.85×</strong></td>
+</tr>
+</tbody>
+</table>
+<h3 id="_11">关键发现<a class="headerlink" href="#_11" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>双向正交性倍增收益</strong>：单做 Query 剪枝带来 1.98× 加速，单做 KV 稀疏带来 6.12× 加速；二者结合时稀疏度相乘达到 0.93，训练注意力加速直接跃升至 12.85×，且验证损失从全注意力的 0.213 降至 0.212，充分证明两端冗余的正交独立性。</li>
+<li><strong>序列越长，加速与质量优势越显著</strong>：在 153K tokens 序列下，BSA 实现高达 17.79× 的加速与 20× 的 FLOPs 削减，且生成的多项一致性指标（文本 34.93% vs 34.76%、背景 93.41% vs 93.26%）反超全注意力。这表明剪除高度重复的静态 Query 能迫使模型注意力更精准聚焦于动态前景与实质语义变化。</li>
+<li><strong>稀疏度临界拐点</strong>：实验显示当稀疏度从 0 提升至 0.93 时验证损失稳定在 0.212 左右；然而一旦稀疏度突破 0.95 极限，损失剧烈飙升，生成质量出现阶跃式退化，表明 0.93~0.95 是视频 DiT 动态信息的保真临界域。</li>
+</ul>
+<h2 id="_12">亮点与洞察<a class="headerlink" href="#_12" title="Permanent link">&para;</a></h2>
+<ul>
+<li>首次打破长序列视频注意力的单向 KV 剪枝惯性，揭示并系统论证了 Query 侧时空分布冗余现象，通过中心 Token 余弦距离筛选与特征回填构造出闭环无损计算流。</li>
+<li>引入正态分位数统计动态阈值替代静态超参 Top-<span class="arithmatex">\(k\)</span>，让每个 Query 块自适应决定所关注的上下文容量，兼顾了平缓背景的高压缩与运动前景的高精度。</li>
+<li>为现代 GPU 架构量身定制了 Triton 块对齐核心，规避了非规则稀疏带来的内存碎片，将超过 90% 的理论稀疏度转化为实打实的 17.79× 硬件级训练吞吐提升。</li>
+</ul>
+<h2 id="_13">局限与展望<a class="headerlink" href="#_13" title="Permanent link">&para;</a></h2>
+<ul>
+<li><strong>时空块尺寸依赖先验经验</strong>：当前 3D 划分尺寸采用固定的 <span class="arithmatex">\((4,4,4)\)</span> 块及 <span class="arithmatex">\((2,2,2)\)</span> 窗口，对于极端高帧率或非均匀长宽比视频，最优块几何构型仍需自适应搜索。</li>
+<li><strong>大模型长文本交互影响待进一步拓展</strong>：论文主体实验在 1.3B 模型上完整从头训练并在 14B 模型上完成微调验证，未来需进一步在大规模 30B+ 模型及具备长文本交互的复杂影视级管线上展开全面验证。</li>
+</ul>
+<h2 id="_14">相关工作与启发<a class="headerlink" href="#_14" title="Permanent link">&para;</a></h2>
+<ul>
+<li><strong>vs MoBA / VSA</strong>: MoBA 和 VSA 仅在 Key-Value 维度做块级粗筛，留存了大量帧间高度相似的 Query 计算；BSA 首次正交打通 Query 剪枝与 KV 统计动态选择，在长序列上速度提升由 VSA 的 6.2× 提升至 17.79×。</li>
+<li><strong>vs NSA (Native Sparse Attention)</strong>: NSA 虽具备硬件感知能力但在长上下文 LLM 中主要针对因果掩码设计；BSA 针对视频扩散 3D 双向无因果交互的特性，利用时空中心 Token 相似度完成特征级稀疏化。</li>
+</ul>
+<h2 id="_15">评分<a class="headerlink" href="#_15" title="Permanent link">&para;</a></h2>
+<ul>
+<li>新颖性: ⭐⭐⭐⭐⭐ 首次提出面向视频扩散训练的双向正交注意力稀疏框架与统计自适应阈值机制。</li>
+<li>实验充分度: ⭐⭐⭐⭐⭐ 涵盖从头训练、免训练推理、多尺度长序列、全维度消融与 14B 用户评测，数据扎实详尽。</li>
+<li>写作质量: ⭐⭐⭐⭐⭐ 动机清晰逻辑严密，图表对比鲜明，算法与底层工程实现交待透彻。</li>
+<li>价值: ⭐⭐⭐⭐⭐ 显著攻克高分辨率超长视频 DiT 训练最大的显存与算力墙，工业界落地实用性极强。</li>
+</ul>
+<!-- RELATED:START -->
+
+<div class="related-papers">
+<h2 id="_16">相关论文<a class="headerlink" href="#_16" title="Permanent link">&para;</a></h2>
+<ul>
+<li><a href="../../../NeurIPS2025/video_generation/vsa_faster_video_diffusion_with_trainable_sparse_attention/">[NeurIPS 2025] VSA: Faster Video Diffusion with Trainable Sparse Attention</a></li>
+<li><a href="../longscape_advancing_long-horizon_embodied_world_models_with_context-aware_moe/">[NeurIPS 2026] LongScape: Advancing Long-Horizon Embodied World Models with Context-Aware MoE</a></li>
+<li><a href="../../../ICML2026/video_generation/veda_scalable_video_diffusion_via_distilled_sparse_attention/">[ICML 2026] VEDA: Scalable Video Diffusion via Distilled Sparse Attention</a></li>
+<li><a href="../../../ICML2026/video_generation/light_forcing_accelerating_autoregressive_video_diffusion_via_sparse_attention/">[ICML 2026] Light Forcing: Accelerating Autoregressive Video Diffusion via Sparse Attention</a></li>
+<li><a href="https://papernotes.org/ECCV2026/video_generation/accelerating_text-to-video_generation_with_calibrated_sparse_attention/">[ECCV 2026] Accelerating Text-to-Video Generation with Calibrated Sparse Attention</a></li>
+</ul>
+</div>
+<!-- RELATED:END -->
+
+
+
+
+
+
+
+  
+  
+
+
+
+
+
+
+                
+
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  回到页面顶部
+</button>
+        
+      </main>
+      
+        
+<footer class="md-footer" data-nosnippet>
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      
+<div class="md-copyright personal-attribution">
+  
+  <div class="personal-attribution__original">✨本站笔记由 AI 辅助生成，仅供学术参考，如有错误欢迎指正</div>
+  
+  <div class="personal-attribution__row">
+    <span class="personal-attribution__label">内容来源</span>
+    <span>基于 <a href="https://github.com/zhaoyang97/Paper-Notes">Paper-Notes · zhaoyang97</a></span>
+    <span class="personal-attribution__divider" aria-hidden="true">·</span>
+    <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/">CC BY-NC-SA 4.0</a>
+    <span class="personal-attribution__divider" aria-hidden="true">·</span>
+    <a href="../../../MyNotes/about/">版权与来源说明</a>
+  </div>
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+      <div class="md-progress" data-md-component="progress" role="progressbar"></div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "../../..", "features": ["navigation.instant", "navigation.instant.progress", "navigation.tabs", "navigation.sections", "navigation.indexes", "navigation.top", "navigation.prune", "content.code.copy", "toc.follow"], "search": "../../../assets/javascripts/workers/search.2c215733.min.js", "tags": null, "translations": {"clipboard.copied": "\u5df2\u590d\u5236", "clipboard.copy": "\u590d\u5236", "search.result.more.one": "\u5728\u8be5\u9875\u4e0a\u8fd8\u6709 1 \u4e2a\u7b26\u5408\u6761\u4ef6\u7684\u7ed3\u679c", "search.result.more.other": "\u5728\u8be5\u9875\u4e0a\u8fd8\u6709 # \u4e2a\u7b26\u5408\u6761\u4ef6\u7684\u7ed3\u679c", "search.result.none": "\u6ca1\u6709\u627e\u5230\u7b26\u5408\u6761\u4ef6\u7684\u7ed3\u679c", "search.result.one": "\u627e\u5230 1 \u4e2a\u7b26\u5408\u6761\u4ef6\u7684\u7ed3\u679c", "search.result.other": "# \u4e2a\u7b26\u5408\u6761\u4ef6\u7684\u7ed3\u679c", "search.result.placeholder": "\u952e\u5165\u4ee5\u5f00\u59cb\u641c\u7d22", "search.result.term.missing": "\u7f3a\u5c11", "select.version": "\u9009\u62e9\u5f53\u524d\u7248\u672c"}, "version": null}</script>
+    
+    
+
+      <script src="../../../assets/javascripts/bundle.d7400e89.min.js"></script>
+      
+        <script src="../../../javascripts/title-link.js"></script>
+      
+        <script src="../../../javascripts/mathjax.js"></script>
+      
+        <script src="https://unpkg.com/mathjax@3.2.2/es5/tex-mml-chtml.js"></script>
+      
+        <script src="../../../javascripts/search-page.js"></script>
+      
+    
+
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/mathjax/3.2.2/es5/tex-mml-chtml.min.js"></script>
+
+
+  </body>
+</html>

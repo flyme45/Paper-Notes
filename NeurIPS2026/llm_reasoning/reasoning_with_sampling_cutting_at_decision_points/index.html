@@ -1,0 +1,2636 @@
+
+<!doctype html>
+<html lang="zh" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="[NeurIPS 2026][Reasoning][幂分布采样] 针对基础语言模型无须后训练即可通过幂分布采样激发推理能力但现有 MCMC 采样混合极慢的难题，本文提出了决策点熵跃变 Metropolis–Hastings 采样算法（Entropy-Cut MH），利用下一个 token 的正向熵跃变自适应定位关键决策分叉并重采后缀，从理论上将马尔可夫链混合时间由依赖全文 token 长度的 $\mathcal{O}(T)$ 降至仅依赖语义决策深度的 $\mathcal{O}(k)$，在数学、代码与科学推理基准上全面超越现有采样基线与等预算 Best-of-N。">
+      
+      
+      
+        <link rel="canonical" href="https://flyme45.github.io/Paper-Notes/NeurIPS2026/llm_reasoning/reasoning_with_sampling_cutting_at_decision_points/">
+      
+      
+      
+      
+        
+      
+      
+      <link rel="icon" href="../../../assets/favicon.svg">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.7.7">
+    
+    
+
+  <title>[论文解读] Reasoning with Sampling: Cutting at Decision Points</title>
+
+    
+      <link rel="stylesheet" href="../../../assets/stylesheets/main.ec1eaa64.min.css">
+      
+        
+        <link rel="stylesheet" href="../../../assets/stylesheets/palette.ab4e12ef.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+    
+    
+      <link rel="stylesheet" href="../../../stylesheets/personal-attribution.css">
+    
+      <link rel="stylesheet" href="../../../stylesheets/extra.css">
+    
+    <script>__md_scope=new URL("../../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+
+<meta name="msvalidate.01" content="114D58B390D11BE882DB17E9BF9BF2F2" />
+
+
+
+
+<script data-site-url="https://flyme45.github.io/Paper-Notes/"
+        data-analytics-token="addbd9c7107a490092d47711a630688f">
+(function() {
+  var analyticsConfig = document.currentScript.dataset;
+  var canonicalHost = new URL(analyticsConfig.siteUrl).hostname;
+  if (window.location.hostname !== canonicalHost) return;
+
+  var beacon = document.createElement('script');
+  beacon.src = 'https://static.cloudflareinsights.com/beacon.min.js';
+  beacon.dataset.cfBeacon = JSON.stringify({
+    token: analyticsConfig.analyticsToken
+  });
+  document.head.appendChild(beacon);
+})();
+</script>
+
+
+
+<meta name="robots" content="index,follow,max-snippet:180,max-image-preview:large" />
+<meta name="googlebot" content="index,follow,max-snippet:180,max-image-preview:large" />
+
+
+<script>
+(function() {
+  function markChromeNoSnippet() {
+    var selectors = [
+      '.md-header', '.md-tabs', '.md-sidebar', '.md-search',
+      '.md-footer', '.md-source', '.md-top'
+    ];
+    selectors.forEach(function(selector) {
+      document.querySelectorAll(selector).forEach(function(node) {
+        node.setAttribute('data-nosnippet', '');
+      });
+    });
+  }
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', markChromeNoSnippet);
+  } else {
+    markChromeNoSnippet();
+  }
+})();
+</script>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<meta name="keywords" content="NeurIPS 2026, Reasoning, 幂分布采样, Metropolis-Hastings, 熵跃变, 决策点, 推理混合时间" />
+
+
+<meta property="article:tag" content="NeurIPS 2026" />
+
+<meta property="article:tag" content="Reasoning" />
+
+<meta property="article:tag" content="幂分布采样" />
+
+<meta property="article:tag" content="Metropolis-Hastings" />
+
+<meta property="article:tag" content="熵跃变" />
+
+<meta property="article:tag" content="决策点" />
+
+<meta property="article:tag" content="推理混合时间" />
+
+
+
+
+<!-- OpenGraph & Twitter Card -->
+<meta property="og:site_name" content="📚 AI Paper Notes" />
+<meta property="og:type" content="article" />
+<meta property="og:url" content="https://flyme45.github.io/Paper-Notes/NeurIPS2026/llm_reasoning/reasoning_with_sampling_cutting_at_decision_points/" />
+<meta property="og:title" content="[论文解读] Reasoning with Sampling: Cutting at Decision Points" />
+<meta property="og:description" content="[NeurIPS 2026][Reasoning][幂分布采样] 针对基础语言模型无须后训练即可通过幂分布采样激发推理能力但现有 MCMC 采样混合极慢的难题，本文提出了决策点熵跃变 Metropolis–Hastings 采样算法（Entropy-Cut MH），利用下一个 token 的正向熵跃变自适应定位关键决策分叉并重采后缀，从理论上将马尔可夫链混合时间由依赖全文 token 长度的 $\mathcal{O}(T)$ 降至仅依赖语义决策深度的 $\mathcal{O}(k)$，在数学、代码与科学推理基准上全面超越现有采样基线与等预算 Best-of-N。" />
+<meta name="twitter:card" content="summary" />
+<meta name="twitter:title" content="[论文解读] Reasoning with Sampling: Cutting at Decision Points" />
+<meta name="twitter:description" content="[NeurIPS 2026][Reasoning][幂分布采样] 针对基础语言模型无须后训练即可通过幂分布采样激发推理能力但现有 MCMC 采样混合极慢的难题，本文提出了决策点熵跃变 Metropolis–Hastings 采样算法（Entropy-Cut MH），利用下一个 token 的正向熵跃变自适应定位关键决策分叉并重采后缀，从理论上将马尔可夫链混合时间由依赖全文 token 长度的 $\mathcal{O}(T)$ 降至仅依赖语义决策深度的 $\mathcal{O}(k)$，在数学、代码与科学推理基准上全面超越现有采样基线与等预算 Best-of-N。" />
+
+
+<!-- JSON-LD: Organization (site-wide entity; referenced by @id elsewhere) -->
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "Organization",
+  "@id": "https://papernotes.org/#organization",
+  "name": "AI Paper Notes",
+  "alternateName": "论文笔记",
+  "url": "https://papernotes.org/",
+  "sameAs": [
+    "https://github.com/zhaoyang97/Paper-Notes",
+    "https://en.papernotes.org/"
+  ]
+}
+</script>
+
+<!-- JSON-LD: ScholarlyArticle (paper page) -->
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "ScholarlyArticle",
+  "name": "[\u8bba\u6587\u89e3\u8bfb] Reasoning with Sampling: Cutting at Decision Points",
+  "headline": "[\u8bba\u6587\u89e3\u8bfb] Reasoning with Sampling: Cutting at Decision Points",
+  "description": "[NeurIPS 2026][Reasoning][\u5e42\u5206\u5e03\u91c7\u6837] \u9488\u5bf9\u57fa\u7840\u8bed\u8a00\u6a21\u578b\u65e0\u987b\u540e\u8bad\u7ec3\u5373\u53ef\u901a\u8fc7\u5e42\u5206\u5e03\u91c7\u6837\u6fc0\u53d1\u63a8\u7406\u80fd\u529b\u4f46\u73b0\u6709 MCMC \u91c7\u6837\u6df7\u5408\u6781\u6162\u7684\u96be\u9898\uff0c\u672c\u6587\u63d0\u51fa\u4e86\u51b3\u7b56\u70b9\u71b5\u8dc3\u53d8 Metropolis\u2013Hastings \u91c7\u6837\u7b97\u6cd5\uff08Entropy-Cut MH\uff09\uff0c\u5229\u7528\u4e0b\u4e00\u4e2a token \u7684\u6b63\u5411\u71b5\u8dc3\u53d8\u81ea\u9002\u5e94\u5b9a\u4f4d\u5173\u952e\u51b3\u7b56\u5206\u53c9\u5e76\u91cd\u91c7\u540e\u7f00\uff0c\u4ece\u7406\u8bba\u4e0a\u5c06\u9a6c\u5c14\u53ef\u592b\u94fe\u6df7\u5408\u65f6\u95f4\u7531\u4f9d\u8d56\u5168\u6587 token \u957f\u5ea6\u7684 $\\mathcal{O}(T)$ \u964d\u81f3\u4ec5\u4f9d\u8d56\u8bed\u4e49\u51b3\u7b56\u6df1\u5ea6\u7684 $\\mathcal{O}(k)$\uff0c\u5728\u6570\u5b66\u3001\u4ee3\u7801\u4e0e\u79d1\u5b66\u63a8\u7406\u57fa\u51c6\u4e0a\u5168\u9762\u8d85\u8d8a\u73b0\u6709\u91c7\u6837\u57fa\u7ebf\u4e0e\u7b49\u9884\u7b97 Best-of-N\u3002",
+  "url": "https://flyme45.github.io/Paper-Notes/NeurIPS2026/llm_reasoning/reasoning_with_sampling_cutting_at_decision_points/",
+  "mainEntityOfPage": "https://flyme45.github.io/Paper-Notes/NeurIPS2026/llm_reasoning/reasoning_with_sampling_cutting_at_decision_points/",
+  "inLanguage": "zh-CN",
+  "isAccessibleForFree": true,
+  "learningResourceType": "AI paper note",
+  "genre": "论文解读",
+  
+  "keywords": "NeurIPS 2026, Reasoning, \u5e42\u5206\u5e03\u91c7\u6837, Metropolis-Hastings, \u71b5\u8dc3\u53d8, \u51b3\u7b56\u70b9, \u63a8\u7406\u6df7\u5408\u65f6\u95f4",
+  "about": [
+    { "@type": "Thing", "name": "NeurIPS 2026" },
+    { "@type": "Thing", "name": "Reasoning" },
+    { "@type": "Thing", "name": "\u5e42\u5206\u5e03\u91c7\u6837" },
+    { "@type": "Thing", "name": "Metropolis-Hastings" },
+    { "@type": "Thing", "name": "\u71b5\u8dc3\u53d8" },
+    { "@type": "Thing", "name": "\u51b3\u7b56\u70b9" },
+    { "@type": "Thing", "name": "\u63a8\u7406\u6df7\u5408\u65f6\u95f4" }
+  ],
+  
+  "datePublished": "2026-12-12",
+  "dateModified": "2026-12-12",
+  "author": { "@id": "https://papernotes.org/#organization" },
+  "publisher": { "@id": "https://papernotes.org/#organization" }
+}
+</script>
+
+
+<!-- JSON-LD: BreadcrumbList -->
+
+
+
+
+
+
+
+
+
+
+
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "BreadcrumbList",
+  "itemListElement": [
+    {
+      "@type": "ListItem",
+      "position": 1,
+      "name": "AI Paper Notes",
+      "item": "https://flyme45.github.io/Paper-Notes/"
+    },
+    {
+      "@type": "ListItem",
+      "position": 2,
+      "name": "[\u8bba\u6587\u89e3\u8bfb] Reasoning with Sampling: Cutting at Decision Points",
+      "item": "https://flyme45.github.io/Paper-Notes/NeurIPS2026/llm_reasoning/reasoning_with_sampling_cutting_at_decision_points/"
+    }
+  ]
+}
+</script>
+
+
+
+<script>
+(function() {
+  "use strict";
+  var entities = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", "#39": "'" };
+
+  // The index stores HTML-escaped titles; readers usually paste plain text.
+  function titleKey(value) {
+    return value.replace(/&(amp|lt|gt|quot|apos|#39);/g, function(_, entity) {
+      return entities[entity];
+    }).normalize("NFKC").toLowerCase()
+      .replace(/^\s*\[(?:论文解读|paper note)\]\s*/, "")
+      .replace(/[\u00ad\u200b-\u200d\ufeff]/g, "")
+      .replace(/[\p{P}\s]+/gu, " ").trim();
+  }
+
+  var distinctionKeys = new Set([
+    "oral", "spotlight", "highlight", "sac-highlight", "best-paper",
+    "best-student-paper", "best-paper-runner-up", "best-social-impact-paper",
+    "best-resource-paper", "best-theme-paper", "honorable-mention", "outstanding-paper"
+  ]);
+
+  function distinctionKey(query) {
+    var key = titleKey(query).replace(/ /g, "-");
+    if (key === "honourable-mention") key = "honorable-mention";
+    return distinctionKeys.has(key) ? key : "";
+  }
+
+  window.__pnSearchTitle = { key: titleKey, distinction: distinctionKey };
+})();
+</script>
+
+<script>
+(function() {
+  // ── Bilingual query expansion mapping (中↔英) ──
+  var P = [
+    "上下文学习|in-context learning","持续学习|continual learning","课程学习|curriculum learning",
+    "小样本学习|few-shot learning","零样本|zero-shot","元学习|meta-learning",
+    "模仿学习|imitation learning","主动学习|active learning","自监督学习|self-supervised learning",
+    "多任务学习|multi-task learning","迁移学习|transfer learning","强化学习|reinforcement learning",
+    "对比学习|contrastive learning","知识蒸馏|knowledge distillation","联邦学习|federated learning",
+    "微调|fine-tuning","预训练|pre-training","指令微调|instruction tuning",
+    "合成数据|synthetic data","数据增强|data augmentation",
+    "推理|reasoning","空间推理|spatial reasoning","视觉推理|visual reasoning",
+    "幻觉|hallucination","越狱攻击|jailbreak","对齐|alignment","奖励模型|reward model",
+    "偏好优化|preference optimization","推测解码|speculative decoding","长上下文|long context",
+    "知识编辑|knowledge editing","知识图谱|knowledge graph","代码生成|code generation",
+    "多智能体|multi-agent","具身智能|embodied ai","视觉定位|visual grounding",
+    "文生图|text-to-image","视频生成|video generation","新视角合成|novel view synthesis",
+    "运动生成|motion generation","鲁棒性|robustness","对抗攻击|adversarial attack",
+    "差分隐私|differential privacy","可解释性|interpretability","泛化|generalization",
+    "不确定性|uncertainty","异常检测|anomaly detection","因果推理|causal inference",
+    "基础模型|foundation model","世界模型|world model","扩散模型|diffusion model",
+    "目标检测|object detection","语义分割|semantic segmentation","实例分割|instance segmentation",
+    "图像分割|image segmentation","点云|point cloud","深度估计|depth estimation",
+    "光流|optical flow","姿态估计|pose estimation","图像复原|image restoration",
+    "图像生成|image generation","图像编辑|image editing","超分辨率|super-resolution",
+    "视频理解|video understanding","动作识别|action recognition","视觉问答|visual question answering",
+    "文生视频|text-to-video","语音识别|speech recognition","自动驾驶|autonomous driving",
+    "遥感|remote sensing","医学影像|medical imaging","模型压缩|model compression",
+    "量化|quantization","多模态|multi-modal","跨模态|cross-modal",
+    "图神经网络|graph neural network","注意力机制|attention mechanism",
+    "域适应|domain adaptation","领域泛化|domain generalization","分布外|out-of-distribution",
+    "开放词汇|open-vocabulary","人脸识别|face recognition","机器翻译|machine translation",
+    "情感分析|sentiment analysis","文档理解|document understanding","问答|question answering",
+    "轨迹预测|trajectory prediction","图像修复|image inpainting","去噪|denoising",
+    "模型剪枝|model pruning","参数高效微调|parameter-efficient fine-tuning",
+    "灾难性遗忘|catastrophic forgetting","3D目标检测|3d object detection",
+  ];
+  var M = {};
+  P.forEach(function(p) { var s = p.split('|'); M[s[0]] = s[1]; M[s[1]] = s[0]; });
+
+  function expand(q) {
+    var ql = q.toLowerCase().trim();
+    if (M[ql]) return q + ' ' + M[ql];
+    var extra = [], seen = {};
+    for (var t in M) {
+      if (ql.indexOf(t) !== -1 && !seen[M[t]]) { seen[M[t]] = true; extra.push(M[t]); }
+    }
+    return extra.length ? q + ' ' + extra.join(' ') : q;
+  }
+  window.__pnExpand = expand;
+})();
+</script>
+
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="custom" data-md-color-accent="deep-purple">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#reasoning-with-sampling-cutting-at-decision-points" class="md-skip">
+          跳转至
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      
+
+
+<header class="md-header" data-md-component="header" data-nosnippet>
+  <nav class="md-header__inner md-grid" aria-label="页眉">
+    <a href="../../.." title="📚 AI Paper Notes" class="md-header__button md-logo" aria-label="📚 AI Paper Notes" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 21.5c-1.35-.85-3.8-1.5-5.5-1.5-1.65 0-3.35.3-4.75 1.05-.1.05-.15.05-.25.05-.25 0-.5-.25-.5-.5V6c.6-.45 1.25-.75 2-1 1.11-.35 2.33-.5 3.5-.5 1.95 0 4.05.4 5.5 1.5 1.45-1.1 3.55-1.5 5.5-1.5 1.17 0 2.39.15 3.5.5.75.25 1.4.55 2 1v14.6c0 .25-.25.5-.5.5-.1 0-.15 0-.25-.05-1.4-.75-3.1-1.05-4.75-1.05-1.7 0-4.15.65-5.5 1.5M12 8v11.5c1.35-.85 3.8-1.5 5.5-1.5 1.2 0 2.4.15 3.5.5V7c-1.1-.35-2.3-.5-3.5-.5-1.7 0-4.15.65-5.5 1.5m1 3.5c1.11-.68 2.6-1 4.5-1 .91 0 1.76.09 2.5.28V9.23c-.87-.15-1.71-.23-2.5-.23q-2.655 0-4.5.84zm4.5.17c-1.71 0-3.21.26-4.5.79v1.69c1.11-.65 2.6-.99 4.5-.99 1.04 0 1.88.08 2.5.24v-1.5c-.87-.16-1.71-.23-2.5-.23m2.5 2.9c-.87-.16-1.71-.24-2.5-.24-1.83 0-3.33.27-4.5.8v1.69c1.11-.66 2.6-.99 4.5-.99 1.04 0 1.88.08 2.5.24z"/></svg>
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            📚 AI Paper Notes
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              [论文解读] Reasoning with Sampling: Cutting at Decision Points
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: light)" data-md-color-scheme="default" data-md-color-primary="custom" data-md-color-accent="deep-purple"  aria-label="切换暗色模式"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="切换暗色模式" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 7a5 5 0 0 1 5 5 5 5 0 0 1-5 5 5 5 0 0 1-5-5 5 5 0 0 1 5-5m0 2a3 3 0 0 0-3 3 3 3 0 0 0 3 3 3 3 0 0 0 3-3 3 3 0 0 0-3-3m0-7 2.39 3.42C13.65 5.15 12.84 5 12 5s-1.65.15-2.39.42zM3.34 7l4.16-.35A7.2 7.2 0 0 0 5.94 8.5c-.44.74-.69 1.5-.83 2.29zm.02 10 1.76-3.77a7.131 7.131 0 0 0 2.38 4.14zM20.65 7l-1.77 3.79a7.02 7.02 0 0 0-2.38-4.15zm-.01 10-4.14.36c.59-.51 1.12-1.14 1.54-1.86.42-.73.69-1.5.83-2.29zM12 22l-2.41-3.44c.74.27 1.55.44 2.41.44.82 0 1.63-.17 2.37-.44z"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: dark)" data-md-color-scheme="slate" data-md-color-primary="indigo" data-md-color-accent="deep-purple"  aria-label="切换亮色模式"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="切换亮色模式" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="m17.75 4.09-2.53 1.94.91 3.06-2.63-1.81-2.63 1.81.91-3.06-2.53-1.94L12.44 4l1.06-3 1.06 3zm3.5 6.91-1.64 1.25.59 1.98-1.7-1.17-1.7 1.17.59-1.98L15.75 11l2.06-.05L18.5 9l.69 1.95zm-2.28 4.95c.83-.08 1.72 1.1 1.19 1.85-.32.45-.66.87-1.08 1.27C15.17 23 8.84 23 4.94 19.07c-3.91-3.9-3.91-10.24 0-14.14.4-.4.82-.76 1.27-1.08.75-.53 1.93.36 1.85 1.19-.27 2.86.69 5.83 2.89 8.02a9.96 9.96 0 0 0 8.02 2.89m-1.64 2.02a12.08 12.08 0 0 1-7.8-3.47c-2.17-2.19-3.33-5-3.49-7.82-2.81 3.14-2.7 7.96.31 10.98 3.02 3.01 7.84 3.12 10.98.31"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    <a class="md-header__button md-icon pn-header-search" href="../../../search/" aria-label="搜论文" title="搜论文 (按 / 快捷搜索)">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+      <span class="pn-header-search__label">搜论文</span>
+      <kbd class="pn-header-search__kbd" aria-hidden="true">/</kbd>
+    </a>
+    
+      <div class="md-header__source">
+        <a href="https://github.com/zhaoyang97/Paper-Notes" title="前往仓库" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    Star on GitHub
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+            
+
+<nav class="md-tabs" aria-label="标签" data-md-component="tabs" data-nosnippet>
+  <div class="md-grid">
+    <ul class="md-tabs__list">
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../EMNLP2026/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  📄 EMNLP2026
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../../.." class="md-tabs__link">
+        
+  
+  
+    
+  
+  🏠 首页
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../AAAI2027/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  🤖 AAAI2027
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../CVPR2026/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  📷 CVPR2026
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../ICLR2026/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  🔬 ICLR2026
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../ECCV2026/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  🎞️ ECCV2026
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../ACL2026/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  💬 ACL2026
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../ICML2026/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  🧪 ICML2026
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../AAAI2026/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  🤖 AAAI2026
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../NeurIPS2025/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  🧠 NeurIPS2025
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../ICCV2025/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  📹 ICCV2025
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../ICML2025/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  🧪 ICML2025
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../ACL2025/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  💬 ACL2025
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../CVPR2025/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  📷 CVPR2025
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../ECCV2024/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  🎞️ ECCV2024
+
+        </a>
+      </li>
+    
+  
+
+      
+    </ul>
+  </div>
+</nav>
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+  
+    
+    
+    <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" data-nosnippet >
+      <div class="md-sidebar__scrollwrap">
+        <div class="md-sidebar__inner">
+          
+
+
+  
+
+
+<nav class="md-nav md-nav--primary md-nav--lifted" aria-label="导航栏" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="../../.." title="📚 AI Paper Notes" class="md-nav__button md-logo" aria-label="📚 AI Paper Notes" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 21.5c-1.35-.85-3.8-1.5-5.5-1.5-1.65 0-3.35.3-4.75 1.05-.1.05-.15.05-.25.05-.25 0-.5-.25-.5-.5V6c.6-.45 1.25-.75 2-1 1.11-.35 2.33-.5 3.5-.5 1.95 0 4.05.4 5.5 1.5 1.45-1.1 3.55-1.5 5.5-1.5 1.17 0 2.39.15 3.5.5.75.25 1.4.55 2 1v14.6c0 .25-.25.5-.5.5-.1 0-.15 0-.25-.05-1.4-.75-3.1-1.05-4.75-1.05-1.7 0-4.15.65-5.5 1.5M12 8v11.5c1.35-.85 3.8-1.5 5.5-1.5 1.2 0 2.4.15 3.5.5V7c-1.1-.35-2.3-.5-3.5-.5-1.7 0-4.15.65-5.5 1.5m1 3.5c1.11-.68 2.6-1 4.5-1 .91 0 1.76.09 2.5.28V9.23c-.87-.15-1.71-.23-2.5-.23q-2.655 0-4.5.84zm4.5.17c-1.71 0-3.21.26-4.5.79v1.69c1.11-.65 2.6-.99 4.5-.99 1.04 0 1.88.08 2.5.24v-1.5c-.87-.16-1.71-.23-2.5-.23m2.5 2.9c-.87-.16-1.71-.24-2.5-.24-1.83 0-3.33.27-4.5.8v1.69c1.11-.66 2.6-.99 4.5-.99 1.04 0 1.88.08 2.5.24z"/></svg>
+
+    </a>
+    📚 AI Paper Notes
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/zhaoyang97/Paper-Notes" title="前往仓库" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    Star on GitHub
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../EMNLP2026/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    📄 EMNLP2026
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../.." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    🏠 首页
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../AAAI2027/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    🤖 AAAI2027
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../CVPR2026/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    📷 CVPR2026
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../ICLR2026/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    🔬 ICLR2026
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../ECCV2026/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    🎞️ ECCV2026
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../ACL2026/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    💬 ACL2026
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../ICML2026/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    🧪 ICML2026
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../AAAI2026/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    🤖 AAAI2026
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../NeurIPS2025/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    🧠 NeurIPS2025
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../ICCV2025/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    📹 ICCV2025
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../ICML2025/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    🧪 ICML2025
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../ACL2025/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    💬 ACL2025
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../CVPR2025/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    📷 CVPR2025
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../ECCV2024/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    🎞️ ECCV2024
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+        </div>
+      </div>
+    </div>
+  
+  
+    
+    
+    <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" data-nosnippet >
+      <div class="md-sidebar__scrollwrap">
+        <div class="md-sidebar__inner">
+          
+
+<nav class="md-nav md-nav--secondary" aria-label="目录">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      目录
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#_1" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        一句话总结
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_2" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        研究背景与动机
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_3" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        方法详解
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_7" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        实验关键数据
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_11" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        亮点与洞察
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_12" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        局限与展望
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_13" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        相关工作与启发
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_14" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        评分
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_15" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        相关论文
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+        </div>
+      </div>
+    </div>
+  
+
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+
+  
+  
+  
+  
+<aside class="paper-seo-summary" aria-label="论文摘要">
+  <p class="paper-seo-summary__desc">[NeurIPS 2026][Reasoning][幂分布采样] 针对基础语言模型无须后训练即可通过幂分布采样激发推理能力但现有 MCMC 采样混合极慢的难题，本文提出了决策点熵跃变 Metropolis–Hastings 采样算法（Entropy-Cut MH），利用下一个 token 的正向熵跃变自适应定位关键决策分叉并重采后缀，从理论上将马尔可夫链混合时间由依赖全文 token 长度的 $\mathcal{O}(T)$ 降至仅依赖语义决策深度的 $\mathcal{O}(k)$，在数学、代码与科学推理基准上全面超越现有采样基线与等预算 Best-of-N。</p>
+  
+  <p class="paper-seo-summary__tags">标签：NeurIPS 2026 · Reasoning · 幂分布采样 · Metropolis-Hastings · 熵跃变 · 决策点 · 推理混合时间</p>
+  
+</aside>
+  
+
+
+                  
+
+  <nav class="md-tags" >
+    
+      
+      
+      
+      
+        <span class="md-tag">NeurIPS 2026</span>
+      
+    
+      
+      
+      
+      
+        <span class="md-tag">Reasoning</span>
+      
+    
+      
+      
+      
+      
+        <span class="md-tag">幂分布采样</span>
+      
+    
+      
+      
+      
+      
+        <span class="md-tag">Metropolis-Hastings</span>
+      
+    
+      
+      
+      
+      
+        <span class="md-tag">熵跃变</span>
+      
+    
+      
+      
+      
+      
+        <span class="md-tag">决策点</span>
+      
+    
+      
+      
+      
+      
+        <span class="md-tag">推理混合时间</span>
+      
+    
+  </nav>
+
+
+  
+  
+
+
+<h1 id="reasoning-with-sampling-cutting-at-decision-points">Reasoning with Sampling: Cutting at Decision Points<a class="headerlink" href="#reasoning-with-sampling-cutting-at-decision-points" title="Permanent link">&para;</a></h1>
+<p><strong>会议</strong>: NeurIPS 2026<br />
+<strong>arXiv</strong>: <a href="https://arxiv.org/abs/2605.30327">2605.30327</a><br />
+<strong>OpenReview</strong>: <a href="https://openreview.net/forum?id=Mp3rA04Yjp">https://openreview.net/forum?id=Mp3rA04Yjp</a><br />
+<strong>领域</strong>: 其他<br />
+<strong>关键词</strong>: 幂分布采样, Metropolis-Hastings, 熵跃变, 决策点, 推理混合时间  </p>
+<h2 id="_1">一句话总结<a class="headerlink" href="#_1" title="Permanent link">&para;</a></h2>
+<p>针对基础语言模型无须后训练即可通过幂分布采样激发推理能力但现有 MCMC 采样混合极慢的难题，本文提出了决策点熵跃变 Metropolis–Hastings 采样算法（Entropy-Cut MH），利用下一个 token 的正向熵跃变自适应定位关键决策分叉并重采后缀，从理论上将马尔可夫链混合时间由依赖全文 token 长度的 <span class="arithmatex">\(\mathcal{O}(T)\)</span> 降至仅依赖语义决策深度的 <span class="arithmatex">\(\mathcal{O}(k)\)</span>，在数学、代码与科学推理基准上全面超越现有采样基线与等预算 Best-of-N。</p>
+<h2 id="_2">研究背景与动机<a class="headerlink" href="#_2" title="Permanent link">&para;</a></h2>
+<p>前沿大语言模型的强大推理能力通常归功于基于强化学习（RL）的后训练过程，但这引发了一个基础性科学问题：强化学习到底赋予了模型全新的推理程序，还是仅仅激活了基础预训练模型中早已编码的潜能？越来越多的实证研究支持所谓的“锐化假说”（sharpening view），即基础模型在生成空间中本就为高质量的正确推理链赋予了不可忽视的概率质量，后训练的作用本质上是将分散在 top-<span class="arithmatex">\(k\)</span> 的候选轨迹质量集中到 top-1，而非凭空创造此前不存在的推理模式。基于这一洞察，近期工作证明直接对基础模型序列概率分布进行“幂分布”（power distribution, <span class="arithmatex">\(\Pi_T(x) \propto p(x)^\alpha\)</span>）锐化采样，无需任何额外训练参数、标注数据或验证器（verifier），便能激发与强化学习相当的强推理表现。</p>
+<p>然而，从全局归一化的幂分布中高效采样面临着极其严苛的计算挑战。由于序列空间随长度呈指数级膨胀，解析计算配分函数完全不可行，现有方法只能退守到分阶段的 Metropolis–Hastings（MH）马氏链蒙特卡洛算法。在这类采样器中，链能否快速混合取决于其在不同推理模式（modes）之间的跨越能力——例如从“归纳证明”切换至“反证法”。然而，现有分阶段 MH 采样器在每次提议时完全以均匀随机分布（uniform cut）选择剪切位置。因为一条漫长的推理轨迹中通常只包含寥寥数个至关重要的全局决策（如算法设计、分步策略或定理选择），其余绝大多数 token 都只是机械执行后续的符号运算与中间推导，均匀采样有极高概率剪切在局部运算的末端，导致采样器反复在同一分支内微调细枝末节，陷入难以逃脱低电导率（low conductance）瓶颈的慢混合陷阱。</p>
+<p>本文的切入点在于破除对 token 序列均匀平铺的机械假设，利用基础模型自身的内生信号精准捕捉高阶语义决策的发生位置。作者敏锐地发现，在推理轨迹的分叉节点，模型面临多种可行动向的抉择，其下一个 token 的条件分布预测不确定性必然急剧上升，而正向熵跃变（positive entropy jump）恰恰是捕捉决策分水岭的无监督天然探针。<strong>核心 idea：提出基于决策点熵跃变的 Metropolis–Hastings 采样算法（Entropy-Cut MH），以模型下一个 token 的正向熵跃变大小自适应重构剪切位置分布，使 MCMC 提议精准回溯至关键分叉节点并重构后续解题路径，在保证平稳分布严格不变的前提下，将马尔可夫链混合时间从依赖全文 token 长度的 <span class="arithmatex">\(\mathcal{O}(T)\)</span> 大幅降阶为仅取决于语义决策深度的 <span class="arithmatex">\(\mathcal{O}(k)\)</span>。</strong></p>
+<h2 id="_3">方法详解<a class="headerlink" href="#_3" title="Permanent link">&para;</a></h2>
+<h3 id="_4">整体框架<a class="headerlink" href="#_4" title="Permanent link">&para;</a></h3>
+<p>本文方法以提示词 <span class="arithmatex">\(x_P\)</span> 与基础自回归语言模型 <span class="arithmatex">\(p\)</span> 为输入，目标是高效抽取服从全局序列幂分布 <span class="arithmatex">\(\Pi_T(x) \propto p(x)^\alpha\)</span> 的完整解答序列 <span class="arithmatex">\(x_{0:T}\)</span>。为避免从头生成长序列导致的严重冷启动问题，算法采用分阶段（stagewise）推进策略：按固定块大小 <span class="arithmatex">\(B\)</span> 将目标长度逐步从 <span class="arithmatex">\(T_1=B\)</span> 增长至 <span class="arithmatex">\(T_K=T\)</span>。在每一个长度阶段 <span class="arithmatex">\(k\)</span>，算法以当前前缀初始化候选轨迹，随后运行 <span class="arithmatex">\(N_{\text{MCMC}}\)</span> 步 Metropolis–Hastings 转移迭代。每一步迭代中，模型在前向计算对数似然的同时获取 token 级条件熵，识别出熵增剧烈的决策点并依概率分布选取剪切位置 <span class="arithmatex">\(m\)</span>；保留剪切点前的前缀后，利用低温提议分布重绘后续 tokens，最后借助包含状态转移矫正因子的 Hastings 接受率判定是否更新当前状态。</p>
+<pre class="mermaid"><code>%%{init: {'flowchart': {'rankSpacing': 24, 'nodeSpacing': 28, 'padding': 6, 'wrappingWidth': 400}}}%%
+flowchart TD
+    A["输入：提示词与基础自回归模型分布"] --&gt; B["分阶段前向扩展&lt;br/&gt;按块步长递增目标长度抑制冷启动"]
+    B --&gt; C["决策点熵跃变剪切法则&lt;br/&gt;计算正向熵增并自适应采样剪切点"]
+    C --&gt; D["后缀重采样提议&lt;br/&gt;基于低温提议模型重绘候选后缀"]
+    D --&gt; E["状态依赖剪切的 MH 精确修正机制&lt;br/&gt;计算修正接受率并执行状态转移判定"]
+    E --&gt; F["推理树快速混合收敛&lt;br/&gt;以 O(k) 步长逼近全局目标幂分布"]</code></pre>
+<h3 id="_5">关键设计<a class="headerlink" href="#_5" title="Permanent link">&para;</a></h3>
+<p><strong>1. 决策点熵跃变剪切法则：以不确定性突增定位分叉节点</strong>
+针对均匀剪切策略往往剪在细枝末节、无法回退至核心决策点的问题，该设计旨在建立一种无需任务特定先验的通用决策点识别准则。对于给定前缀 <span class="arithmatex">\(x_{&lt;t}\)</span>，基础模型在词表 <span class="arithmatex">\(V\)</span> 上的下一个 token 预测香农熵定义为 <span class="arithmatex">\(h_t(x) = -\sum_{v \in V} p(v \mid x_{&lt;t}) \log p(v \mid x_{&lt;t})\)</span>。如果直接以 <span class="arithmatex">\(h_t(x)\)</span> 作为采样权重，由于做出重大决定后模型往往需要连续几个 token 来展开逻辑，局部区域的熵值会持续偏高，导致剪切概率被分散到决策后的整个长尾区间。为此，本文设计了正向熵跃变指标：</p>
+<div class="arithmatex">\[\Delta_t(x) \coloneqq \max\left\{0,\, h_t(x) - h_{t-1}(x)\right\} \quad (1 \leq t \leq \ell)\]</div>
+<p>该指标精确响应模型不确定性“刚刚发生陡增”的起始瞬间，抑制了处于高熵平台期但已落入后续执行细节的次要位置。在此基础上，定义带温度调节系数 <span class="arithmatex">\(\beta \geq 0\)</span> 的剪切位置分布：</p>
+<div class="arithmatex">\[\lambda_\beta(m; x) \propto \Delta_m(x)^\beta \quad (1 \leq m \leq \ell)\]</div>
+<p>当 <span class="arithmatex">\(\beta=0\)</span> 时，该分布自然退化为经典的均匀剪切分布；随着 <span class="arithmatex">\(\beta\)</span> 增大，采样质量高度集中在发生最大熵跃变的关键决策点。在所有位置均无熵增的平坦边界情况下，算法安全平滑地回退至均匀分布。</p>
+<p><strong>2. 状态依赖剪切的 MH 精确修正机制：保证全局平稳分布不产生统计偏差</strong>
+当提议机制引入了依赖当前轨迹状态的剪切概率分布 <span class="arithmatex">\(\lambda_\beta(m; x)\)</span> 时，朴素的提议对称性被打破。如果仍沿用均匀剪切的简单接受率，马尔可夫链的平稳分布必然偏离目标幂分布 <span class="arithmatex">\(\Pi_T\)</span>。为了在剧烈改变提议流向的同时保持理论上的严格无偏，必须将状态依赖的剪切选择概率纳入 Hastings 修正项。</p>
+<p>对于当前状态 <span class="arithmatex">\(x\)</span> 与剪切位置 <span class="arithmatex">\(m\)</span> 处由低温提议分布 <span class="arithmatex">\(p_{\text{prop}}\)</span> 采出的候选轨迹 <span class="arithmatex">\(x^{\text{prop}} = (x_{0:m-1}, s)\)</span>，其双向提议转移概率不仅包含后缀生成的自回归概率，还显式乘上了在各自状态下选中该剪切点 <span class="arithmatex">\(m\)</span> 的概率。因此，精确的 Metropolis–Hastings 接受概率被推导为：</p>
+<div class="arithmatex">\[A_m(x, x^{\text{prop}}) = \min\left\{1,\, \frac{p(x^{\text{prop}})^\alpha}{p(x)^\alpha} \cdot \frac{\lambda_\beta(m; x^{\text{prop}})}{\lambda_\beta(m; x)} \cdot \frac{p_{\text{prop}}(x_{m:T_k} \mid x^{\text{prop}}_{0:m-1})}{p_{\text{prop}}(x^{\text{prop}}_{m:T_k} \mid x_{0:m-1})}\right\}\]</div>
+<p>值得强调的是，计算序列未归一化幂概率 <span class="arithmatex">\(p(x)^\alpha\)</span> 本身就需要对轨迹执行前向计算，而各位置的条件熵 <span class="arithmatex">\(h_t(x)\)</span> 与跃变值 <span class="arithmatex">\(\Delta_t(x)\)</span> 可在同一前向 pass 中直接从输出 logits 伴随得出。因此，相比均匀剪切基线，引入状态依赖的精确修正机制完全不消耗额外的模型推理前向计算开销。</p>
+<p><strong>3. 推理树快速混合收敛：将马氏链混合时间从 <span class="arithmatex">\(\mathcal{O}(T)\)</span> 降低至 <span class="arithmatex">\(\mathcal{O}(k)\)</span></strong>
+针对长序列空间下 MCMC 混合时间呈指数或长多项式爆炸的理论痛点，本文在简化的“推理树”（Reasoning Tree）模型下建立了严格的收敛性保证。将生成空间建模为深度为 <span class="arithmatex">\(T\)</span> 的根至叶路径，路径上的节点被形式化划分为两类：存在多个分支选择的“分支节点”（branch node，对应语义决策）与只有唯一确定后继的“链节点”（chain node，对应确定性推导）。设一条路径上的分支节点总数为 <span class="arithmatex">\(k\)</span>（即语义深度），首个分支节点出现在深度 <span class="arithmatex">\(b_1 \leq T/2\)</span> 处。</p>
+<p>由于均匀剪切随机洒在长度为 <span class="arithmatex">\(T\)</span> 的整个序列上，其击中位于前部的关键分支节点 <span class="arithmatex">\(b_1\)</span> 的概率仅为 <span class="arithmatex">\(\mathcal{O}(b_1/T)\)</span>，导致马尔可夫链在不同宏观解题策略之间的跨越电导率（conductance）极低，其全变差距离收敛至 <span class="arithmatex">\(\varepsilon\)</span> 所需的均匀混合时间下界为：</p>
+<div class="arithmatex">\[\tau_{\text{mix}}^{\text{unif}}(\varepsilon) = \Omega_\varepsilon\left(\frac{T}{b_1}\right) = \Omega(T) \quad (\text{当 } b_1 = \mathcal{O}(1))\]</div>
+<p>而 Entropy-Cut 机制将剪切概率全部收束到 <span class="arithmatex">\(k\)</span> 个发生正向熵跃变的分支节点上，使得状态在各主要推理模式之间的有效转移电导率提升为 <span class="arithmatex">\(\Theta(1/k)\)</span>。在近似对称树结构下，定理 4.1 证明其混合时间上界满足：</p>
+<div class="arithmatex">\[\tau_{\text{mix}}^{\text{ec}}(\varepsilon) \lesssim e^{2\eta} k \log\left(\frac{1}{\varepsilon}\right) = \mathcal{O}(k)\]</div>
+<p>这从数学上严格确立了：Entropy-Cut MH 的混合复杂度直接由推理链中的核心语义决策步数 <span class="arithmatex">\(k\)</span> 决定，而非最终展开的 token 总长度 <span class="arithmatex">\(T\)</span>。当长思考链中 <span class="arithmatex">\(k \ll T\)</span> 时，该方法实现了巨大的收敛加速。</p>
+<h3 id="_6">损失函数 / 训练策略<a class="headerlink" href="#_6" title="Permanent link">&para;</a></h3>
+<p>本方法属于完全无需训练的测试期采样增强技术（Training-Free / Verifier-Free Test-Time Scaling），无需对基础模型参数进行微调或更新，也不依赖外部奖励模型与验证器。核心超参数与采样策略如下：
+- <strong>锐化幂指数</strong>: 默认设定 <span class="arithmatex">\(\alpha=4.0\)</span>（在代码生成基准 HumanEval 上设为 <span class="arithmatex">\(\alpha=5.0\)</span> 表现更优），实现对高置信度完整序列的全局偏置。
+- <strong>剪切温度与步长</strong>: 剪切幂指数固定为 <span class="arithmatex">\(\beta=4.0\)</span>，分阶段块大小设为 <span class="arithmatex">\(B=192\)</span>（对应 <span class="arithmatex">\(T=3072\)</span> 时分为 16 个阶段；在更具挑战性的 GPQA Diamond 与 AIME26 上序列长度和块大小翻倍至 <span class="arithmatex">\(T=6144, B=384\)</span>）。
+- <strong>提议模型与链长</strong>: 提议分布 <span class="arithmatex">\(p_{\text{prop}}\)</span> 统一采用基础模型在温度 <span class="arithmatex">\(\tau = 1/\alpha\)</span> 下的低温自回归采样，每个阶段固定运行 <span class="arithmatex">\(N_{\text{MCMC}} = 10\)</span> 步迭代，兼顾充分混合与采样效率。</p>
+<h2 id="_7">实验关键数据<a class="headerlink" href="#_7" title="Permanent link">&para;</a></h2>
+<h3 id="_8">主实验<a class="headerlink" href="#_8" title="Permanent link">&para;</a></h3>
+<p>在 MATH500（竞赛数学）、HumanEval（代码生成）、GPQA Diamond（专家级科学问答）与 AIME26（高难度数学奥赛）四大高难度推理基准上，本文方法（Entropy-Cut MH）全面评测了涵盖基础模型与指令微调模型在内的 5 款代表性模型，并与标准贪婪/随机采样、低温采样、序列蒙特卡洛（SMC）、扭曲蒙特卡洛（TMC）以及均匀剪切 MH 进行了系统横向对比。</p>
+<table>
+<thead>
+<tr>
+<th>模型</th>
+<th>采样方法</th>
+<th>MATH500 (%)</th>
+<th>HumanEval (%)</th>
+<th>GPQA Diamond (%)</th>
+<th>AIME26 (%)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Qwen2.5-7B</strong></td>
+<td>Standard</td>
+<td>35.9</td>
+<td>33.0</td>
+<td>29.4</td>
+<td>2.0</td>
+</tr>
+<tr>
+<td></td>
+<td>Low-Temperature (<span class="arithmatex">\(\tau=1/\alpha\)</span>)</td>
+<td>62.3</td>
+<td>64.3</td>
+<td>29.5</td>
+<td>5.7</td>
+</tr>
+<tr>
+<td></td>
+<td>SMC (Power-SMC)</td>
+<td>69.8</td>
+<td>64.9</td>
+<td>28.8</td>
+<td>7.4</td>
+</tr>
+<tr>
+<td></td>
+<td>TMC (Twisted-MC)</td>
+<td>70.4</td>
+<td>66.2</td>
+<td>27.5</td>
+<td>9.4</td>
+</tr>
+<tr>
+<td></td>
+<td>Uniform-Cut MH</td>
+<td>67.4</td>
+<td>66.8</td>
+<td>29.4</td>
+<td>8.2</td>
+</tr>
+<tr>
+<td></td>
+<td><strong>Entropy-Cut MH (本文)</strong></td>
+<td><strong>71.9</strong></td>
+<td><strong>68.9</strong></td>
+<td><strong>30.2</strong></td>
+<td><strong>9.4</strong></td>
+</tr>
+<tr>
+<td><strong>Qwen2.5-Math-7B</strong></td>
+<td>Standard</td>
+<td>50.1</td>
+<td>31.0</td>
+<td>29.0</td>
+<td>4.8</td>
+</tr>
+<tr>
+<td></td>
+<td>Low-Temperature</td>
+<td>68.3</td>
+<td>55.8</td>
+<td>33.1</td>
+<td>6.4</td>
+</tr>
+<tr>
+<td></td>
+<td>SMC</td>
+<td>78.9</td>
+<td>55.2</td>
+<td>32.0</td>
+<td>11.8</td>
+</tr>
+<tr>
+<td></td>
+<td>TMC</td>
+<td>78.2</td>
+<td>51.2</td>
+<td>32.5</td>
+<td>10.6</td>
+</tr>
+<tr>
+<td></td>
+<td>Uniform-Cut MH</td>
+<td>73.1</td>
+<td>59.8</td>
+<td>32.4</td>
+<td>9.5</td>
+</tr>
+<tr>
+<td></td>
+<td><strong>Entropy-Cut MH (本文)</strong></td>
+<td><strong>79.0</strong></td>
+<td><strong>59.9</strong></td>
+<td><strong>34.1</strong></td>
+<td><strong>13.1</strong></td>
+</tr>
+<tr>
+<td><strong>Qwen3-8B-Base</strong></td>
+<td>Standard</td>
+<td>58.5</td>
+<td>47.6</td>
+<td>31.7</td>
+<td>3.2</td>
+</tr>
+<tr>
+<td></td>
+<td>Low-Temperature</td>
+<td>77.3</td>
+<td>73.7</td>
+<td>37.6</td>
+<td>6.4</td>
+</tr>
+<tr>
+<td></td>
+<td>SMC</td>
+<td>79.3</td>
+<td>76.7</td>
+<td>38.1</td>
+<td>10.1</td>
+</tr>
+<tr>
+<td></td>
+<td>TMC</td>
+<td>79.7</td>
+<td>75.2</td>
+<td>38.6</td>
+<td>9.8</td>
+</tr>
+<tr>
+<td></td>
+<td>Uniform-Cut MH</td>
+<td>79.5</td>
+<td>75.8</td>
+<td>38.8</td>
+<td>9.5</td>
+</tr>
+<tr>
+<td></td>
+<td><strong>Entropy-Cut MH (本文)</strong></td>
+<td><strong>80.2</strong></td>
+<td><strong>79.3</strong></td>
+<td><strong>40.0</strong></td>
+<td><strong>10.3</strong></td>
+</tr>
+<tr>
+<td><strong>Phi-3.5-mini-instruct</strong></td>
+<td>Standard</td>
+<td>42.9</td>
+<td>40.5</td>
+<td>27.8</td>
+<td>0.6</td>
+</tr>
+<tr>
+<td></td>
+<td>Low-Temperature</td>
+<td>45.3</td>
+<td>62.2</td>
+<td>32.5</td>
+<td>1.6</td>
+</tr>
+<tr>
+<td></td>
+<td>SMC</td>
+<td>49.8</td>
+<td>65.2</td>
+<td>31.0</td>
+<td>1.7</td>
+</tr>
+<tr>
+<td></td>
+<td>TMC</td>
+<td>49.3</td>
+<td>65.6</td>
+<td>31.5</td>
+<td>3.0</td>
+</tr>
+<tr>
+<td></td>
+<td>Uniform-Cut MH</td>
+<td>49.1</td>
+<td>64.9</td>
+<td>31.8</td>
+<td>2.9</td>
+</tr>
+<tr>
+<td></td>
+<td><strong>Entropy-Cut MH (本文)</strong></td>
+<td><strong>49.7</strong></td>
+<td><strong>65.6</strong></td>
+<td><strong>32.8</strong></td>
+<td><strong>3.1</strong></td>
+</tr>
+<tr>
+<td><strong>Phi-4-mini-instruct</strong></td>
+<td>Standard</td>
+<td>55.5</td>
+<td>39.9</td>
+<td>30.7</td>
+<td>3.5</td>
+</tr>
+<tr>
+<td></td>
+<td>Low-Temperature</td>
+<td>66.4</td>
+<td>65.5</td>
+<td>32.1</td>
+<td>6.8</td>
+</tr>
+<tr>
+<td></td>
+<td>SMC</td>
+<td>68.1</td>
+<td>66.7</td>
+<td>31.9</td>
+<td>8.6</td>
+</tr>
+<tr>
+<td></td>
+<td>TMC</td>
+<td>66.1</td>
+<td>66.1</td>
+<td>32.1</td>
+<td>6.9</td>
+</tr>
+<tr>
+<td></td>
+<td>Uniform-Cut MH</td>
+<td>68.7</td>
+<td>67.9</td>
+<td>32.0</td>
+<td>8.0</td>
+</tr>
+<tr>
+<td></td>
+<td><strong>Entropy-Cut MH (本文)</strong></td>
+<td><strong>68.8</strong></td>
+<td><strong>68.4</strong></td>
+<td><strong>33.3</strong></td>
+<td><strong>8.7</strong></td>
+</tr>
+</tbody>
+</table>
+<h3 id="_9">消融实验<a class="headerlink" href="#_9" title="Permanent link">&para;</a></h3>
+<p>下表汇总了两组关键分析数据：第一部分检验以熵跃变 <span class="arithmatex">\(\Delta_t\)</span> 定位决策点的合理性（在 MATH500 上对 top-10% 与 bottom-10% 熵增位置各重采 16 次后缀测算归一化编辑距离与最终答案多样性）；第二部分在严格对齐实际消耗 token 总量（包含被 MH 拒绝的全部提议 token）的前提下，对比基于模型平均对数似然选择的最优候选（Best-of-N, BoN）。</p>
+<table>
+<thead>
+<tr>
+<th>实验类型与配置</th>
+<th>评测指标 / 数据集</th>
+<th>本文 / 高熵组</th>
+<th>对照基线 / 低熵组</th>
+<th>显著性与变化说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>决策点敏感度探针</strong></td>
+<td>归一化后缀编辑距离</td>
+<td><strong>0.287</strong> (Top 10% <span class="arithmatex">\(\Delta_t\)</span>)</td>
+<td>0.216 (Bottom 10% <span class="arithmatex">\(\Delta_t\)</span>)</td>
+<td>差异达 <strong>1.33×</strong>，证明高熵增处是分叉分水岭</td>
+</tr>
+<tr>
+<td></td>
+<td>独立答案比例 (Distinct Answers)</td>
+<td><strong>0.63</strong> (Top 10% <span class="arithmatex">\(\Delta_t\)</span>)</td>
+<td>0.47 (Bottom 10% <span class="arithmatex">\(\Delta_t\)</span>)</td>
+<td>差异达 <strong>1.36×</strong>，证明重采导致解题路径真正分流</td>
+</tr>
+<tr>
+<td><strong>等 Token 预算 BoN</strong> (Qwen2.5-Math-7B)</td>
+<td>MATH500 准确率 (%)</td>
+<td><strong>78.8</strong> (Entropy-Cut)</td>
+<td>75.7 (Standard BoN) / 74.4 (Low-Temp BoN)</td>
+<td>超越 Standard BoN 3.1% (<span class="arithmatex">\(p=0.0004\)</span>)；超越 Low-Temp 4.4%</td>
+</tr>
+<tr>
+<td></td>
+<td>HumanEval 准确率 (%)</td>
+<td><strong>58.9</strong> (Entropy-Cut)</td>
+<td>49.1 (Standard BoN) / 61.0 (Low-Temp BoN)</td>
+<td>显著击败 Standard BoN (<span class="arithmatex">\(p=2.6\times 10^{-6}\)</span>)</td>
+</tr>
+<tr>
+<td></td>
+<td>AIME26 准确率 (%)</td>
+<td><strong>13.3</strong> (Entropy-Cut)</td>
+<td>10.4 (Standard BoN) / 4.1 (Low-Temp BoN)</td>
+<td>显著领先 Low-Temp BoN 9.2% (<span class="arithmatex">\(p=0.0313\)</span>)</td>
+</tr>
+<tr>
+<td><strong>等 Token 预算 BoN</strong> (Qwen3-8B-Base)</td>
+<td>MATH500 准确率 (%)</td>
+<td><strong>80.1</strong> (Entropy-Cut)</td>
+<td>78.2 (Standard BoN) / 74.4 (Low-Temp BoN)</td>
+<td>超越 Standard BoN (<span class="arithmatex">\(p=0.0225\)</span>) 与 Low-Temp BoN</td>
+</tr>
+</tbody>
+</table>
+<h3 id="_10">关键发现<a class="headerlink" href="#_10" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>混合时间质的飞跃</strong>: 在 Qwen2.5-7B 上，Entropy-Cut MH 相比均匀剪切 MH 在 MATH500 上取得 +4.5%（71.9% vs 67.4%）的显著净提升，在 AIME26 上超越均匀剪切 1.2% 并逼平最复杂的 TMC，实证验证了将剪切操作约束在分支节点带来的快速混合收益。</li>
+<li><strong>等预算计算缩放优势</strong>: 在严格对齐总前向 token 预算（将 MCMC 生成被拒 token 均计入计算预算）的公平设定下，Entropy-Cut MH 在 6 个测试设定中有 5 个显著击败低温 Best-of-N，且大幅领先标准 Best-of-N。这证明通过马尔可夫链自适应回溯探索高质量局部模态，相比单纯独立平行抽样能更有效地分配推理计算量。</li>
+<li><strong>超参数稳定性与多样性保持</strong>: 消融实验证明，算法在锐化幂次 <span class="arithmatex">\(\alpha \ge 2.0\)</span>、剪切幂次 <span class="arithmatex">\(\beta \ge 2.0\)</span> 以及 MCMC 步数 <span class="arithmatex">\(N_{\text{MCMC}} \ge 10\)</span> 时表现极度稳健；且通过 pass@k 曲线分析发现，尽管 pass@1 大幅攀升，序列的探索多样性并未像普通低温贪婪生成那样发生崩塌。</li>
+</ul>
+<h2 id="_11">亮点与洞察<a class="headerlink" href="#_11" title="Permanent link">&para;</a></h2>
+<ul>
+<li><strong>将语义分叉无缝映射为熵导数</strong>: 巧妙利用条件熵正向一阶差分 <span class="arithmatex">\(\Delta_t\)</span> 作为决策点代理指标，既规避了解析推理树结构所必需的人工规则干预，又避免了高熵延展区间的质量稀释，实现了无监督的端到端决策点自适应定位。</li>
+<li><strong>无额外前向开销的理论保真修正</strong>: 状态依赖剪切概率的比值被无缝代入 Hastings 修正因子，直接复用似然评估过程中已算出的 logits 缓存，在零附加模型调用成本的前提下严格保证了对全局幂分布的理论无偏收敛。</li>
+<li><strong>推理能力提炼范式的重估</strong>: 再次强有力地证实了基础模型中存在未被充分释放的潜在推理结构；无需昂贵的 RLHF 或过程奖励模型，纯粹通过数学上良好定义的序列级幂分布采样，即可激发出顶尖的数学与代码推理水平。</li>
+</ul>
+<h2 id="_12">局限与展望<a class="headerlink" href="#_12" title="Permanent link">&para;</a></h2>
+<ul>
+<li><strong>作者承认的局限</strong>: 当前实验主要集中在 7B-8B 规模的中小型开源模型上，尚未在千亿参数量级模型或专有超大底模上验证其边际收益；同时本方法主要针对单次完整响应生成（single-shot completion），尚未扩展到包含显式多轮交互、外部工具调用或动态分支验证的复合 agent 架构中。</li>
+<li><strong>实际观察到的局限</strong>: 算法尽管混合速度快于均匀剪切，但分阶段 MH 的固有串行依赖结构仍带来了一定的解码延迟，其端到端生成耗时明显高于简单的低温采样；此外，在部分结构化格式要求极高的任务中，过度回溯可能破坏局部排版一致性。</li>
+<li><strong>具体改进思路</strong>: 可探索将决策点熵跃变检测机制与推测解码（speculative decoding）或树状注意力并行加速技术结合，在并发分支上执行剪切验证，以摊平 MCMC 的串行延迟壁垒。</li>
+</ul>
+<h2 id="_13">相关工作与启发<a class="headerlink" href="#_13" title="Permanent link">&para;</a></h2>
+<ul>
+<li><strong>vs Uniform-Cut MH (Karan &amp; Du, ICLR 2026)</strong>: 二者均基于分阶段 Metropolis–Hastings 框架逼近全局幂分布，但均匀剪切在长文本推导中大概率剪在确定性计算片段导致混合停滞；本文引入正向熵跃变引导剪切，将混合时间从序列长度 <span class="arithmatex">\(\mathcal{O}(T)\)</span> 解耦至决策深度 <span class="arithmatex">\(\mathcal{O}(k)\)</span>。</li>
+<li><strong>vs Sequential Monte Carlo (Power-SMC, Azizi et al., 2026)</strong>: Power-SMC 采用粒子滤波（particle filtering）在自回归生成的每一步动态维护粒子加权与重采样；本文保留了 MCMC 框架，无需在显存中常驻维护高维粒子群，实现机制更为精炼且易于部署。</li>
+<li><strong>vs Twisted Monte Carlo (Ji et al., 2026)</strong>: TMC 需要借助价值网络或近似扭曲函数估计未来补全概率，计算与实现成本极高（耗时约双倍于普通采样）；本文完全不需要学习外部价值扭曲，仅凭基础模型自身的内生熵跃变即可实现更优的推理性能。</li>
+</ul>
+<h2 id="_14">评分<a class="headerlink" href="#_14" title="Permanent link">&para;</a></h2>
+<ul>
+<li>新颖性: ⭐⭐⭐⭐⭐ [将熵导数作为 MCMC 剪切转移的自适应代理，打破了序列长依赖混合瓶颈，理论分析与算法设计高度自洽]</li>
+<li>实验充分度: ⭐⭐⭐⭐⭐ [跨越 5 个主流模型与 4 大权威推理基准，全面涵盖与各类蒙特卡洛基线及等计算预算 Best-of-N 的对照分析]</li>
+<li>写作质量: ⭐⭐⭐⭐⭐ [逻辑链条清晰严密，从现象洞察到理论模型抽象再到工程落地的过渡自然流畅]</li>
+<li>价值: ⭐⭐⭐⭐⭐ [为免训练、免验证器的测试期计算缩放（Test-Time Scaling）与基础模型潜在推理能力激发开辟了高效实用的新途径]</li>
+</ul>
+<!-- RELATED:START -->
+<div class="related-papers">
+<h2 id="_15">相关论文<a class="headerlink" href="#_15" title="Permanent link">&para;</a></h2>
+<ul>
+<li><a href="../power_distribution_bridges_sampling_self-reward_rl_and_self-distillation/">[NeurIPS 2026] Power Distribution Bridges Sampling, Self-Reward RL, and Self-Distillation</a></li>
+<li><a href="../../../ICML2026/llm_reasoning/reasoning_can_be_restored_by_correcting_a_few_decision_tokens/">[ICML 2026] Reasoning Can Be Restored by Correcting a Few Decision Tokens</a></li>
+<li><a href="../../../ICLR2026/llm_reasoning/reasoning_with_sampling_your_base_model_is_smarter_than_you_think/">[ICLR 2026] Reasoning with Sampling: Your Base Model is Smarter Than You Think</a></li>
+<li><a href="../../../ICLR2026/llm_reasoning/beyond_speedup_-_utilizing_kv_cache_for_sampling_and_reasoning/">[ICLR 2026] Beyond Speedup - Utilizing KV Cache for Sampling and Reasoning</a></li>
+<li><a href="../../../ACL2025/llm_reasoning/define_decision-making_with_analogical_reasoning_over_factor_profiles/">[ACL 2025] DeFine: Decision-Making with Analogical Reasoning over Factor Profiles</a></li>
+</ul>
+</div>
+<!-- RELATED:END -->
+
+
+
+
+
+
+
+  
+  
+
+
+
+
+
+
+                
+
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  回到页面顶部
+</button>
+        
+      </main>
+      
+        
+<footer class="md-footer" data-nosnippet>
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      
+<div class="md-copyright personal-attribution">
+  
+  <div class="personal-attribution__original">✨本站笔记由 AI 辅助生成，仅供学术参考，如有错误欢迎指正</div>
+  
+  <div class="personal-attribution__row">
+    <span class="personal-attribution__label">内容来源</span>
+    <span>基于 <a href="https://github.com/zhaoyang97/Paper-Notes">Paper-Notes · zhaoyang97</a></span>
+    <span class="personal-attribution__divider" aria-hidden="true">·</span>
+    <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/">CC BY-NC-SA 4.0</a>
+    <span class="personal-attribution__divider" aria-hidden="true">·</span>
+    <a href="../../../MyNotes/about/">版权与来源说明</a>
+  </div>
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+      <div class="md-progress" data-md-component="progress" role="progressbar"></div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "../../..", "features": ["navigation.instant", "navigation.instant.progress", "navigation.tabs", "navigation.sections", "navigation.indexes", "navigation.top", "navigation.prune", "content.code.copy", "toc.follow"], "search": "../../../assets/javascripts/workers/search.2c215733.min.js", "tags": null, "translations": {"clipboard.copied": "\u5df2\u590d\u5236", "clipboard.copy": "\u590d\u5236", "search.result.more.one": "\u5728\u8be5\u9875\u4e0a\u8fd8\u6709 1 \u4e2a\u7b26\u5408\u6761\u4ef6\u7684\u7ed3\u679c", "search.result.more.other": "\u5728\u8be5\u9875\u4e0a\u8fd8\u6709 # \u4e2a\u7b26\u5408\u6761\u4ef6\u7684\u7ed3\u679c", "search.result.none": "\u6ca1\u6709\u627e\u5230\u7b26\u5408\u6761\u4ef6\u7684\u7ed3\u679c", "search.result.one": "\u627e\u5230 1 \u4e2a\u7b26\u5408\u6761\u4ef6\u7684\u7ed3\u679c", "search.result.other": "# \u4e2a\u7b26\u5408\u6761\u4ef6\u7684\u7ed3\u679c", "search.result.placeholder": "\u952e\u5165\u4ee5\u5f00\u59cb\u641c\u7d22", "search.result.term.missing": "\u7f3a\u5c11", "select.version": "\u9009\u62e9\u5f53\u524d\u7248\u672c"}, "version": null}</script>
+    
+    
+
+      <script src="../../../assets/javascripts/bundle.d7400e89.min.js"></script>
+      
+        <script src="../../../javascripts/title-link.js"></script>
+      
+        <script src="../../../javascripts/mathjax.js"></script>
+      
+        <script src="https://unpkg.com/mathjax@3.2.2/es5/tex-mml-chtml.js"></script>
+      
+        <script src="../../../javascripts/search-page.js"></script>
+      
+    
+
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/mathjax/3.2.2/es5/tex-mml-chtml.min.js"></script>
+
+
+  </body>
+</html>

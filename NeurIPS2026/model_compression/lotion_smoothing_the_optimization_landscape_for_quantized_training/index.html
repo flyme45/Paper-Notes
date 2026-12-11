@@ -1,0 +1,2457 @@
+
+<!doctype html>
+<html lang="zh" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="[NeurIPS 2026][模型压缩][神经网络量化] 针对低比特量化训练中量化算子分段常数导致的梯度消失与直通估计器（STE）不稳定性，LOTION 提出在随机舍入噪声的期望下直接平滑量化损失函数，证明其保持原始量化全局极小值并导出等价于对角高斯-牛顿曲率正则的连续可微目标，在 150M/300M 语言模型 INT4/FP4 训练中显著优于传统 QAT。">
+      
+      
+      
+        <link rel="canonical" href="https://flyme45.github.io/Paper-Notes/NeurIPS2026/model_compression/lotion_smoothing_the_optimization_landscape_for_quantized_training/">
+      
+      
+      
+      
+        
+      
+      
+      <link rel="icon" href="../../../assets/favicon.svg">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.7.7">
+    
+    
+
+  <title>[论文解读] LOTION: Smoothing the Optimization Landscape for Quantized Training</title>
+
+    
+      <link rel="stylesheet" href="../../../assets/stylesheets/main.ec1eaa64.min.css">
+      
+        
+        <link rel="stylesheet" href="../../../assets/stylesheets/palette.ab4e12ef.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+    
+    
+      <link rel="stylesheet" href="../../../stylesheets/personal-attribution.css">
+    
+      <link rel="stylesheet" href="../../../stylesheets/extra.css">
+    
+    <script>__md_scope=new URL("../../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+
+<meta name="msvalidate.01" content="114D58B390D11BE882DB17E9BF9BF2F2" />
+
+
+
+
+<script data-site-url="https://flyme45.github.io/Paper-Notes/"
+        data-analytics-token="addbd9c7107a490092d47711a630688f">
+(function() {
+  var analyticsConfig = document.currentScript.dataset;
+  var canonicalHost = new URL(analyticsConfig.siteUrl).hostname;
+  if (window.location.hostname !== canonicalHost) return;
+
+  var beacon = document.createElement('script');
+  beacon.src = 'https://static.cloudflareinsights.com/beacon.min.js';
+  beacon.dataset.cfBeacon = JSON.stringify({
+    token: analyticsConfig.analyticsToken
+  });
+  document.head.appendChild(beacon);
+})();
+</script>
+
+
+
+<meta name="robots" content="index,follow,max-snippet:180,max-image-preview:large" />
+<meta name="googlebot" content="index,follow,max-snippet:180,max-image-preview:large" />
+
+
+<script>
+(function() {
+  function markChromeNoSnippet() {
+    var selectors = [
+      '.md-header', '.md-tabs', '.md-sidebar', '.md-search',
+      '.md-footer', '.md-source', '.md-top'
+    ];
+    selectors.forEach(function(selector) {
+      document.querySelectorAll(selector).forEach(function(node) {
+        node.setAttribute('data-nosnippet', '');
+      });
+    });
+  }
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', markChromeNoSnippet);
+  } else {
+    markChromeNoSnippet();
+  }
+})();
+</script>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<meta name="keywords" content="NeurIPS 2026, 模型压缩, 神经网络量化, 量化感知训练, 随机舍入, 损失函数平滑, 二阶曲率正则" />
+
+
+<meta property="article:tag" content="NeurIPS 2026" />
+
+<meta property="article:tag" content="模型压缩" />
+
+<meta property="article:tag" content="神经网络量化" />
+
+<meta property="article:tag" content="量化感知训练" />
+
+<meta property="article:tag" content="随机舍入" />
+
+<meta property="article:tag" content="损失函数平滑" />
+
+<meta property="article:tag" content="二阶曲率正则" />
+
+
+
+
+<!-- OpenGraph & Twitter Card -->
+<meta property="og:site_name" content="📚 AI Paper Notes" />
+<meta property="og:type" content="article" />
+<meta property="og:url" content="https://flyme45.github.io/Paper-Notes/NeurIPS2026/model_compression/lotion_smoothing_the_optimization_landscape_for_quantized_training/" />
+<meta property="og:title" content="[论文解读] LOTION: Smoothing the Optimization Landscape for Quantized Training" />
+<meta property="og:description" content="[NeurIPS 2026][模型压缩][神经网络量化] 针对低比特量化训练中量化算子分段常数导致的梯度消失与直通估计器（STE）不稳定性，LOTION 提出在随机舍入噪声的期望下直接平滑量化损失函数，证明其保持原始量化全局极小值并导出等价于对角高斯-牛顿曲率正则的连续可微目标，在 150M/300M 语言模型 INT4/FP4 训练中显著优于传统 QAT。" />
+<meta name="twitter:card" content="summary" />
+<meta name="twitter:title" content="[论文解读] LOTION: Smoothing the Optimization Landscape for Quantized Training" />
+<meta name="twitter:description" content="[NeurIPS 2026][模型压缩][神经网络量化] 针对低比特量化训练中量化算子分段常数导致的梯度消失与直通估计器（STE）不稳定性，LOTION 提出在随机舍入噪声的期望下直接平滑量化损失函数，证明其保持原始量化全局极小值并导出等价于对角高斯-牛顿曲率正则的连续可微目标，在 150M/300M 语言模型 INT4/FP4 训练中显著优于传统 QAT。" />
+
+
+<!-- JSON-LD: Organization (site-wide entity; referenced by @id elsewhere) -->
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "Organization",
+  "@id": "https://papernotes.org/#organization",
+  "name": "AI Paper Notes",
+  "alternateName": "论文笔记",
+  "url": "https://papernotes.org/",
+  "sameAs": [
+    "https://github.com/zhaoyang97/Paper-Notes",
+    "https://en.papernotes.org/"
+  ]
+}
+</script>
+
+<!-- JSON-LD: ScholarlyArticle (paper page) -->
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "ScholarlyArticle",
+  "name": "[\u8bba\u6587\u89e3\u8bfb] LOTION: Smoothing the Optimization Landscape for Quantized Training",
+  "headline": "[\u8bba\u6587\u89e3\u8bfb] LOTION: Smoothing the Optimization Landscape for Quantized Training",
+  "description": "[NeurIPS 2026][\u6a21\u578b\u538b\u7f29][\u795e\u7ecf\u7f51\u7edc\u91cf\u5316] \u9488\u5bf9\u4f4e\u6bd4\u7279\u91cf\u5316\u8bad\u7ec3\u4e2d\u91cf\u5316\u7b97\u5b50\u5206\u6bb5\u5e38\u6570\u5bfc\u81f4\u7684\u68af\u5ea6\u6d88\u5931\u4e0e\u76f4\u901a\u4f30\u8ba1\u5668\uff08STE\uff09\u4e0d\u7a33\u5b9a\u6027\uff0cLOTION \u63d0\u51fa\u5728\u968f\u673a\u820d\u5165\u566a\u58f0\u7684\u671f\u671b\u4e0b\u76f4\u63a5\u5e73\u6ed1\u91cf\u5316\u635f\u5931\u51fd\u6570\uff0c\u8bc1\u660e\u5176\u4fdd\u6301\u539f\u59cb\u91cf\u5316\u5168\u5c40\u6781\u5c0f\u503c\u5e76\u5bfc\u51fa\u7b49\u4ef7\u4e8e\u5bf9\u89d2\u9ad8\u65af-\u725b\u987f\u66f2\u7387\u6b63\u5219\u7684\u8fde\u7eed\u53ef\u5fae\u76ee\u6807\uff0c\u5728 150M/300M \u8bed\u8a00\u6a21\u578b INT4/FP4 \u8bad\u7ec3\u4e2d\u663e\u8457\u4f18\u4e8e\u4f20\u7edf QAT\u3002",
+  "url": "https://flyme45.github.io/Paper-Notes/NeurIPS2026/model_compression/lotion_smoothing_the_optimization_landscape_for_quantized_training/",
+  "mainEntityOfPage": "https://flyme45.github.io/Paper-Notes/NeurIPS2026/model_compression/lotion_smoothing_the_optimization_landscape_for_quantized_training/",
+  "inLanguage": "zh-CN",
+  "isAccessibleForFree": true,
+  "learningResourceType": "AI paper note",
+  "genre": "论文解读",
+  
+  "keywords": "NeurIPS 2026, \u6a21\u578b\u538b\u7f29, \u795e\u7ecf\u7f51\u7edc\u91cf\u5316, \u91cf\u5316\u611f\u77e5\u8bad\u7ec3, \u968f\u673a\u820d\u5165, \u635f\u5931\u51fd\u6570\u5e73\u6ed1, \u4e8c\u9636\u66f2\u7387\u6b63\u5219",
+  "about": [
+    { "@type": "Thing", "name": "NeurIPS 2026" },
+    { "@type": "Thing", "name": "\u6a21\u578b\u538b\u7f29" },
+    { "@type": "Thing", "name": "\u795e\u7ecf\u7f51\u7edc\u91cf\u5316" },
+    { "@type": "Thing", "name": "\u91cf\u5316\u611f\u77e5\u8bad\u7ec3" },
+    { "@type": "Thing", "name": "\u968f\u673a\u820d\u5165" },
+    { "@type": "Thing", "name": "\u635f\u5931\u51fd\u6570\u5e73\u6ed1" },
+    { "@type": "Thing", "name": "\u4e8c\u9636\u66f2\u7387\u6b63\u5219" }
+  ],
+  
+  "datePublished": "2026-12-12",
+  "dateModified": "2026-12-12",
+  "author": { "@id": "https://papernotes.org/#organization" },
+  "publisher": { "@id": "https://papernotes.org/#organization" }
+}
+</script>
+
+
+<!-- JSON-LD: BreadcrumbList -->
+
+
+
+
+
+
+
+
+
+
+
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "BreadcrumbList",
+  "itemListElement": [
+    {
+      "@type": "ListItem",
+      "position": 1,
+      "name": "AI Paper Notes",
+      "item": "https://flyme45.github.io/Paper-Notes/"
+    },
+    {
+      "@type": "ListItem",
+      "position": 2,
+      "name": "[\u8bba\u6587\u89e3\u8bfb] LOTION: Smoothing the Optimization Landscape for Quantized Training",
+      "item": "https://flyme45.github.io/Paper-Notes/NeurIPS2026/model_compression/lotion_smoothing_the_optimization_landscape_for_quantized_training/"
+    }
+  ]
+}
+</script>
+
+
+
+<script>
+(function() {
+  "use strict";
+  var entities = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", "#39": "'" };
+
+  // The index stores HTML-escaped titles; readers usually paste plain text.
+  function titleKey(value) {
+    return value.replace(/&(amp|lt|gt|quot|apos|#39);/g, function(_, entity) {
+      return entities[entity];
+    }).normalize("NFKC").toLowerCase()
+      .replace(/^\s*\[(?:论文解读|paper note)\]\s*/, "")
+      .replace(/[\u00ad\u200b-\u200d\ufeff]/g, "")
+      .replace(/[\p{P}\s]+/gu, " ").trim();
+  }
+
+  var distinctionKeys = new Set([
+    "oral", "spotlight", "highlight", "sac-highlight", "best-paper",
+    "best-student-paper", "best-paper-runner-up", "best-social-impact-paper",
+    "best-resource-paper", "best-theme-paper", "honorable-mention", "outstanding-paper"
+  ]);
+
+  function distinctionKey(query) {
+    var key = titleKey(query).replace(/ /g, "-");
+    if (key === "honourable-mention") key = "honorable-mention";
+    return distinctionKeys.has(key) ? key : "";
+  }
+
+  window.__pnSearchTitle = { key: titleKey, distinction: distinctionKey };
+})();
+</script>
+
+<script>
+(function() {
+  // ── Bilingual query expansion mapping (中↔英) ──
+  var P = [
+    "上下文学习|in-context learning","持续学习|continual learning","课程学习|curriculum learning",
+    "小样本学习|few-shot learning","零样本|zero-shot","元学习|meta-learning",
+    "模仿学习|imitation learning","主动学习|active learning","自监督学习|self-supervised learning",
+    "多任务学习|multi-task learning","迁移学习|transfer learning","强化学习|reinforcement learning",
+    "对比学习|contrastive learning","知识蒸馏|knowledge distillation","联邦学习|federated learning",
+    "微调|fine-tuning","预训练|pre-training","指令微调|instruction tuning",
+    "合成数据|synthetic data","数据增强|data augmentation",
+    "推理|reasoning","空间推理|spatial reasoning","视觉推理|visual reasoning",
+    "幻觉|hallucination","越狱攻击|jailbreak","对齐|alignment","奖励模型|reward model",
+    "偏好优化|preference optimization","推测解码|speculative decoding","长上下文|long context",
+    "知识编辑|knowledge editing","知识图谱|knowledge graph","代码生成|code generation",
+    "多智能体|multi-agent","具身智能|embodied ai","视觉定位|visual grounding",
+    "文生图|text-to-image","视频生成|video generation","新视角合成|novel view synthesis",
+    "运动生成|motion generation","鲁棒性|robustness","对抗攻击|adversarial attack",
+    "差分隐私|differential privacy","可解释性|interpretability","泛化|generalization",
+    "不确定性|uncertainty","异常检测|anomaly detection","因果推理|causal inference",
+    "基础模型|foundation model","世界模型|world model","扩散模型|diffusion model",
+    "目标检测|object detection","语义分割|semantic segmentation","实例分割|instance segmentation",
+    "图像分割|image segmentation","点云|point cloud","深度估计|depth estimation",
+    "光流|optical flow","姿态估计|pose estimation","图像复原|image restoration",
+    "图像生成|image generation","图像编辑|image editing","超分辨率|super-resolution",
+    "视频理解|video understanding","动作识别|action recognition","视觉问答|visual question answering",
+    "文生视频|text-to-video","语音识别|speech recognition","自动驾驶|autonomous driving",
+    "遥感|remote sensing","医学影像|medical imaging","模型压缩|model compression",
+    "量化|quantization","多模态|multi-modal","跨模态|cross-modal",
+    "图神经网络|graph neural network","注意力机制|attention mechanism",
+    "域适应|domain adaptation","领域泛化|domain generalization","分布外|out-of-distribution",
+    "开放词汇|open-vocabulary","人脸识别|face recognition","机器翻译|machine translation",
+    "情感分析|sentiment analysis","文档理解|document understanding","问答|question answering",
+    "轨迹预测|trajectory prediction","图像修复|image inpainting","去噪|denoising",
+    "模型剪枝|model pruning","参数高效微调|parameter-efficient fine-tuning",
+    "灾难性遗忘|catastrophic forgetting","3D目标检测|3d object detection",
+  ];
+  var M = {};
+  P.forEach(function(p) { var s = p.split('|'); M[s[0]] = s[1]; M[s[1]] = s[0]; });
+
+  function expand(q) {
+    var ql = q.toLowerCase().trim();
+    if (M[ql]) return q + ' ' + M[ql];
+    var extra = [], seen = {};
+    for (var t in M) {
+      if (ql.indexOf(t) !== -1 && !seen[M[t]]) { seen[M[t]] = true; extra.push(M[t]); }
+    }
+    return extra.length ? q + ' ' + extra.join(' ') : q;
+  }
+  window.__pnExpand = expand;
+})();
+</script>
+
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="custom" data-md-color-accent="deep-purple">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#lotion-smoothing-the-optimization-landscape-for-quantized-training" class="md-skip">
+          跳转至
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      
+
+
+<header class="md-header" data-md-component="header" data-nosnippet>
+  <nav class="md-header__inner md-grid" aria-label="页眉">
+    <a href="../../.." title="📚 AI Paper Notes" class="md-header__button md-logo" aria-label="📚 AI Paper Notes" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 21.5c-1.35-.85-3.8-1.5-5.5-1.5-1.65 0-3.35.3-4.75 1.05-.1.05-.15.05-.25.05-.25 0-.5-.25-.5-.5V6c.6-.45 1.25-.75 2-1 1.11-.35 2.33-.5 3.5-.5 1.95 0 4.05.4 5.5 1.5 1.45-1.1 3.55-1.5 5.5-1.5 1.17 0 2.39.15 3.5.5.75.25 1.4.55 2 1v14.6c0 .25-.25.5-.5.5-.1 0-.15 0-.25-.05-1.4-.75-3.1-1.05-4.75-1.05-1.7 0-4.15.65-5.5 1.5M12 8v11.5c1.35-.85 3.8-1.5 5.5-1.5 1.2 0 2.4.15 3.5.5V7c-1.1-.35-2.3-.5-3.5-.5-1.7 0-4.15.65-5.5 1.5m1 3.5c1.11-.68 2.6-1 4.5-1 .91 0 1.76.09 2.5.28V9.23c-.87-.15-1.71-.23-2.5-.23q-2.655 0-4.5.84zm4.5.17c-1.71 0-3.21.26-4.5.79v1.69c1.11-.65 2.6-.99 4.5-.99 1.04 0 1.88.08 2.5.24v-1.5c-.87-.16-1.71-.23-2.5-.23m2.5 2.9c-.87-.16-1.71-.24-2.5-.24-1.83 0-3.33.27-4.5.8v1.69c1.11-.66 2.6-.99 4.5-.99 1.04 0 1.88.08 2.5.24z"/></svg>
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            📚 AI Paper Notes
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              [论文解读] LOTION: Smoothing the Optimization Landscape for Quantized Training
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: light)" data-md-color-scheme="default" data-md-color-primary="custom" data-md-color-accent="deep-purple"  aria-label="切换暗色模式"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="切换暗色模式" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 7a5 5 0 0 1 5 5 5 5 0 0 1-5 5 5 5 0 0 1-5-5 5 5 0 0 1 5-5m0 2a3 3 0 0 0-3 3 3 3 0 0 0 3 3 3 3 0 0 0 3-3 3 3 0 0 0-3-3m0-7 2.39 3.42C13.65 5.15 12.84 5 12 5s-1.65.15-2.39.42zM3.34 7l4.16-.35A7.2 7.2 0 0 0 5.94 8.5c-.44.74-.69 1.5-.83 2.29zm.02 10 1.76-3.77a7.131 7.131 0 0 0 2.38 4.14zM20.65 7l-1.77 3.79a7.02 7.02 0 0 0-2.38-4.15zm-.01 10-4.14.36c.59-.51 1.12-1.14 1.54-1.86.42-.73.69-1.5.83-2.29zM12 22l-2.41-3.44c.74.27 1.55.44 2.41.44.82 0 1.63-.17 2.37-.44z"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: dark)" data-md-color-scheme="slate" data-md-color-primary="indigo" data-md-color-accent="deep-purple"  aria-label="切换亮色模式"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="切换亮色模式" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="m17.75 4.09-2.53 1.94.91 3.06-2.63-1.81-2.63 1.81.91-3.06-2.53-1.94L12.44 4l1.06-3 1.06 3zm3.5 6.91-1.64 1.25.59 1.98-1.7-1.17-1.7 1.17.59-1.98L15.75 11l2.06-.05L18.5 9l.69 1.95zm-2.28 4.95c.83-.08 1.72 1.1 1.19 1.85-.32.45-.66.87-1.08 1.27C15.17 23 8.84 23 4.94 19.07c-3.91-3.9-3.91-10.24 0-14.14.4-.4.82-.76 1.27-1.08.75-.53 1.93.36 1.85 1.19-.27 2.86.69 5.83 2.89 8.02a9.96 9.96 0 0 0 8.02 2.89m-1.64 2.02a12.08 12.08 0 0 1-7.8-3.47c-2.17-2.19-3.33-5-3.49-7.82-2.81 3.14-2.7 7.96.31 10.98 3.02 3.01 7.84 3.12 10.98.31"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    <a class="md-header__button md-icon pn-header-search" href="../../../search/" aria-label="搜论文" title="搜论文 (按 / 快捷搜索)">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+      <span class="pn-header-search__label">搜论文</span>
+      <kbd class="pn-header-search__kbd" aria-hidden="true">/</kbd>
+    </a>
+    
+      <div class="md-header__source">
+        <a href="https://github.com/zhaoyang97/Paper-Notes" title="前往仓库" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    Star on GitHub
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+            
+
+<nav class="md-tabs" aria-label="标签" data-md-component="tabs" data-nosnippet>
+  <div class="md-grid">
+    <ul class="md-tabs__list">
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../EMNLP2026/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  📄 EMNLP2026
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../../.." class="md-tabs__link">
+        
+  
+  
+    
+  
+  🏠 首页
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../AAAI2027/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  🤖 AAAI2027
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../CVPR2026/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  📷 CVPR2026
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../ICLR2026/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  🔬 ICLR2026
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../ECCV2026/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  🎞️ ECCV2026
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../ACL2026/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  💬 ACL2026
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../ICML2026/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  🧪 ICML2026
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../AAAI2026/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  🤖 AAAI2026
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../NeurIPS2025/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  🧠 NeurIPS2025
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../ICCV2025/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  📹 ICCV2025
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../ICML2025/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  🧪 ICML2025
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../ACL2025/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  💬 ACL2025
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../CVPR2025/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  📷 CVPR2025
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../ECCV2024/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  🎞️ ECCV2024
+
+        </a>
+      </li>
+    
+  
+
+      
+    </ul>
+  </div>
+</nav>
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+  
+    
+    
+    <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" data-nosnippet >
+      <div class="md-sidebar__scrollwrap">
+        <div class="md-sidebar__inner">
+          
+
+
+  
+
+
+<nav class="md-nav md-nav--primary md-nav--lifted" aria-label="导航栏" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="../../.." title="📚 AI Paper Notes" class="md-nav__button md-logo" aria-label="📚 AI Paper Notes" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 21.5c-1.35-.85-3.8-1.5-5.5-1.5-1.65 0-3.35.3-4.75 1.05-.1.05-.15.05-.25.05-.25 0-.5-.25-.5-.5V6c.6-.45 1.25-.75 2-1 1.11-.35 2.33-.5 3.5-.5 1.95 0 4.05.4 5.5 1.5 1.45-1.1 3.55-1.5 5.5-1.5 1.17 0 2.39.15 3.5.5.75.25 1.4.55 2 1v14.6c0 .25-.25.5-.5.5-.1 0-.15 0-.25-.05-1.4-.75-3.1-1.05-4.75-1.05-1.7 0-4.15.65-5.5 1.5M12 8v11.5c1.35-.85 3.8-1.5 5.5-1.5 1.2 0 2.4.15 3.5.5V7c-1.1-.35-2.3-.5-3.5-.5-1.7 0-4.15.65-5.5 1.5m1 3.5c1.11-.68 2.6-1 4.5-1 .91 0 1.76.09 2.5.28V9.23c-.87-.15-1.71-.23-2.5-.23q-2.655 0-4.5.84zm4.5.17c-1.71 0-3.21.26-4.5.79v1.69c1.11-.65 2.6-.99 4.5-.99 1.04 0 1.88.08 2.5.24v-1.5c-.87-.16-1.71-.23-2.5-.23m2.5 2.9c-.87-.16-1.71-.24-2.5-.24-1.83 0-3.33.27-4.5.8v1.69c1.11-.66 2.6-.99 4.5-.99 1.04 0 1.88.08 2.5.24z"/></svg>
+
+    </a>
+    📚 AI Paper Notes
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/zhaoyang97/Paper-Notes" title="前往仓库" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    Star on GitHub
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../EMNLP2026/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    📄 EMNLP2026
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../.." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    🏠 首页
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../AAAI2027/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    🤖 AAAI2027
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../CVPR2026/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    📷 CVPR2026
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../ICLR2026/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    🔬 ICLR2026
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../ECCV2026/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    🎞️ ECCV2026
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../ACL2026/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    💬 ACL2026
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../ICML2026/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    🧪 ICML2026
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../AAAI2026/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    🤖 AAAI2026
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../NeurIPS2025/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    🧠 NeurIPS2025
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../ICCV2025/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    📹 ICCV2025
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../ICML2025/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    🧪 ICML2025
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../ACL2025/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    💬 ACL2025
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../CVPR2025/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    📷 CVPR2025
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../ECCV2024/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    🎞️ ECCV2024
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+        </div>
+      </div>
+    </div>
+  
+  
+    
+    
+    <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" data-nosnippet >
+      <div class="md-sidebar__scrollwrap">
+        <div class="md-sidebar__inner">
+          
+
+<nav class="md-nav md-nav--secondary" aria-label="目录">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      目录
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#_1" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        一句话总结
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_2" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        研究背景与动机
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_3" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        方法详解
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_7" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        实验关键数据
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_11" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        亮点与洞察
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_12" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        局限与展望
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_13" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        相关工作与启发
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_14" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        评分
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_15" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        相关论文
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+        </div>
+      </div>
+    </div>
+  
+
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+
+  
+  
+  
+  
+<aside class="paper-seo-summary" aria-label="论文摘要">
+  <p class="paper-seo-summary__desc">[NeurIPS 2026][模型压缩][神经网络量化] 针对低比特量化训练中量化算子分段常数导致的梯度消失与直通估计器（STE）不稳定性，LOTION 提出在随机舍入噪声的期望下直接平滑量化损失函数，证明其保持原始量化全局极小值并导出等价于对角高斯-牛顿曲率正则的连续可微目标，在 150M/300M 语言模型 INT4/FP4 训练中显著优于传统 QAT。</p>
+  
+  <p class="paper-seo-summary__tags">标签：NeurIPS 2026 · 模型压缩 · 神经网络量化 · 量化感知训练 · 随机舍入 · 损失函数平滑 · 二阶曲率正则</p>
+  
+</aside>
+  
+
+
+                  
+
+  <nav class="md-tags" >
+    
+      
+      
+      
+      
+        <span class="md-tag">NeurIPS 2026</span>
+      
+    
+      
+      
+      
+      
+        <span class="md-tag">模型压缩</span>
+      
+    
+      
+      
+      
+      
+        <span class="md-tag">神经网络量化</span>
+      
+    
+      
+      
+      
+      
+        <span class="md-tag">量化感知训练</span>
+      
+    
+      
+      
+      
+      
+        <span class="md-tag">随机舍入</span>
+      
+    
+      
+      
+      
+      
+        <span class="md-tag">损失函数平滑</span>
+      
+    
+      
+      
+      
+      
+        <span class="md-tag">二阶曲率正则</span>
+      
+    
+  </nav>
+
+
+  
+  
+
+
+<h1 id="lotion-smoothing-the-optimization-landscape-for-quantized-training">LOTION: Smoothing the Optimization Landscape for Quantized Training<a class="headerlink" href="#lotion-smoothing-the-optimization-landscape-for-quantized-training" title="Permanent link">&para;</a></h1>
+<p><strong>会议</strong>: NeurIPS 2026<br />
+<strong>arXiv</strong>: <a href="https://arxiv.org/abs/2510.08757">2510.08757</a><br />
+<strong>领域</strong>: 模型压缩<br />
+<strong>关键词</strong>: 神经网络量化, 量化感知训练, 随机舍入, 损失函数平滑, 二阶曲率正则</p>
+<h2 id="_1">一句话总结<a class="headerlink" href="#_1" title="Permanent link">&para;</a></h2>
+<p>针对低比特量化训练中量化算子分段常数导致的梯度消失与直通估计器（STE）不稳定性，LOTION 提出在随机舍入噪声的期望下直接平滑量化损失函数，证明其保持原始量化全局极小值并导出等价于对角高斯-牛顿曲率正则的连续可微目标，在 150M/300M 语言模型 INT4/FP4 训练中显著优于传统 QAT。</p>
+<h2 id="_2">研究背景与动机<a class="headerlink" href="#_2" title="Permanent link">&para;</a></h2>
+<p>大语言模型在现代加速器上的部署正受到内存带宽与访存开销的严重制约，参数在显存层级中的搬运延迟促使低比特量化技术（如 INT4、FP4、INT8）成为实际推理落地的标准配置。然而，将量化算子直接引入神经网络优化循环会引入本质上的非连续性：前向传播将连续全精度权重映射到有限码本（codebook），导致目标函数的导数几乎处处为零，仅在量化阈值跃迁边界处呈现未定义的阶跃。后训练量化（PTQ）尽管绕开了非连续优化，但在 4-bit 等激进低比特宽度下精度严重劣化；量化感知训练（QAT）则普遍依赖直通估计器（Straight-Through Estimator, STE），在反向传播中将量化算子强行替代为恒等映射。</p>
+<p>这种经验性的梯度松弛策略存在根本性的理论与优化矛盾。STE 缺乏收敛性保证，在 INT4 或 FP4 等超低比特场景下极易诱发严重的梯度方差与震荡，导致训练轨迹迅速陷入次优平台甚至完全发散。现有改进工作多停留在经验性的梯度缩放、步长参数学习或退火噪声注入，往往需要复杂的超参数调优，且未能真正解决量化损失表面本质非连续的根本症结。优化目标本身的分段常数特性使得常规一阶与二阶凸优化和非光滑优化收敛理论彻底失效。</p>
+<p>本文的切入角度是跳出反向传播阶段经验修剪梯度的传统思维，受 Nesterov 平滑与随机平滑理论启发，直接在损失函数层面构造连续代理。<strong>核心 idea：利用无偏随机舍入噪声在期望下平滑离散量化损失曲面，在严格保持原量化目标全局极小值的前提下建立处处可微的平滑替代函数，并将其二阶展开解析映射为对角高斯-牛顿曲率正则项，实现具备收敛理论保障且计算极轻量的全精度平滑优化。</strong></p>
+<h2 id="_3">方法详解<a class="headerlink" href="#_3" title="Permanent link">&para;</a></h2>
+<h3 id="_4">整体框架<a class="headerlink" href="#_4" title="Permanent link">&para;</a></h3>
+<p>LOTION（Low-precision Optimization via sTochastic-noIse smOothiNg）的核心思想是将不可微且分段常数的离散优化问题转化为连续可微的随机扰动期望优化问题。在整套训练管线中，模型权重在参数空间保持全精度（FP32）维护与更新，无需依赖启发式 STE 梯度替换。针对前向传播中的非连续映射，LOTION 定义参数在无偏随机舍入分布下的期望损失作为优化目标。通过二阶泰勒展开与正定高斯-牛顿矩阵近似，该平滑损失被解析推导为一个标准全精度任务损失与一个数据驱动的对角曲率惩罚项之和。曲率惩罚强度由参数所在量化区间的舍入方差及局部 Hessian 谱共同决定，从而惩罚处于损失曲面尖锐方向上的量化误差。</p>
+<pre class="mermaid"><code>%%{init: {'flowchart': {'rankSpacing': 24, 'nodeSpacing': 28, 'padding': 6, 'wrappingWidth': 400}}}%%
+flowchart TD
+    A["全精度权重 w (FP32)"] --&gt; B["细粒度共享缩放因子构建&lt;br/&gt;计算分块绝对最大值尺度 s_B 与残差 Δ_i"]
+    B --&gt; C["无偏随机舍入平滑算子&lt;br/&gt;期望平滑保持原始量化全局极小值"]
+    C --&gt; D["高斯-牛顿二阶展开正则化&lt;br/&gt;经验 Fisher 估计对角曲率 g_ii"]
+    D --&gt; E["联合目标更新: L(w) + 0.5 * λ * Σ g_ii * σ_i^2"]
+    E --&gt; F["标准优化器反向传播 (Adam/SGD)"]
+    F --&gt;|无 STE 梯度替换| A
+    E --&gt; G["评估/推理部署: 确定性 RTN 或随机舍入 RR 量化"]</code></pre>
+<h3 id="_5">关键设计<a class="headerlink" href="#_5" title="Permanent link">&para;</a></h3>
+<p><strong>1. 细粒度共享缩放因子构建：无溢出绝对最大值自适应网格</strong></p>
+<p>传统仿射量化通常需要零点（zero-point）与截断（clipping）参数，在权重量化过程中会引入额外的计算与显存开销。LOTION 采用细粒度共享缩放的有符号对称整数量化框架（如 DeepSeek FP8 / LLM.int8() 采用的分块机制）。权重参数被划分为均匀小块 <span class="arithmatex">\(B\)</span>（最小可退化为单个元素），每个分块计算基于绝对最大值的浮点缩放因子 <span class="arithmatex">\(s_B\)</span>，将块内权重缩放到无符号整型表示范围 <span class="arithmatex">\([-(2^{n-1}-1), 2^{n-1}-1]\)</span> 内：</p>
+<div class="arithmatex">\[s_B = \frac{\max_{i \in B} |w_i|}{2^{n-1}-1}, \quad z_i' = \frac{w_i}{s_B}, \quad z_i = \lfloor z_i' \rceil, \quad [\text{cast}(w)]_i = s_B z_i\]</div>
+<p>该构建天然保证 <span class="arithmatex">\(|w_i| \le (2^{n-1}-1)s_B\)</span>，因而在量化映射中无需任何显式截断。由于缩放尺度 <span class="arithmatex">\(s_B\)</span> 随权重优化动态移动，量化网格与网络参数在训练动态中保持紧密耦合，为后续舍入噪声方差的推导奠定了自适应尺度的几何基础。</p>
+<p><strong>2. 无偏随机舍入平滑算子：保持原始量化全局极小值的连续代理</strong></p>
+<p>为了根除分段常数损失造成的零梯度问题，LOTION 将非连续目标函数 <span class="arithmatex">\(\mathcal{L}(\text{cast}(w))\)</span> 替换为其在随机舍入（Randomized Rounding, RR）分布下的期望：<span class="arithmatex">\(\mathcal{L}_{\text{smooth}}(w) = \mathbb{E}_{q \sim \text{RR}(w)} [\mathcal{L}(q)]\)</span>。定义归一化浮点数值 <span class="arithmatex">\(z_i' = w_i / s_B\)</span> 与其量化下界距离 <span class="arithmatex">\(\Delta_i = z_i' - \lfloor z_i' \rfloor \in [0, 1]\)</span>，随机舍入算子独立作用于每个坐标：</p>
+<div class="arithmatex">\[R_i = \begin{cases} \lfloor z_i' \rfloor, &amp; \text{概率 } \lceil z_i' \rceil - z_i' = 1 - \Delta_i \\ \lceil z_i' \rceil, &amp; \text{概率 } z_i' - \lfloor z_i' \rfloor = \Delta_i \end{cases}, \quad \varepsilon_i = s_B (R_i - z_i')\]</div>
+<p>该舍入算子满足严格的三大性质：(1) <strong>无偏性</strong>：<span class="arithmatex">\(\mathbb{E}[\varepsilon_i] = 0\)</span>，即 <span class="arithmatex">\(\mathbb{E}_{q \sim \text{RR}(w)}[q] = w\)</span>；(2) <strong>连续且局部有界</strong>：在 Wasserstein-<span class="arithmatex">\(2\)</span> 度量下关于 <span class="arithmatex">\(w\)</span> 连续；(3) <strong>网格点保真性</strong>：若 <span class="arithmatex">\(w \in Q\)</span> 满足 <span class="arithmatex">\(\text{cast}(w) = w\)</span>，则 <span class="arithmatex">\(\text{RR}(w)\)</span> 以概率 1 落在 <span class="arithmatex">\(w\)</span> 本身。作者在理论上证明了两个核心引理：首先，平滑损失 <span class="arithmatex">\(\mathbb{E}_{q \sim \text{RR}(w)}[\mathcal{L}(q)]\)</span> 关于 <span class="arithmatex">\(w\)</span> 连续且几乎处处可微，使标准一阶与二阶优化器具备传统非光滑凸/非凸收敛保证；其次，<span class="arithmatex">\(\min_{w \in \mathbb{R}^d} \mathbb{E}_{q \sim \text{RR}(w)} [\mathcal{L}(q)] = \min_{w \in \mathbb{R}^d} \mathcal{L}(\text{cast}(w))\)</span>，证明了平滑过程绝对不会偏移或破坏原始离散量化曲面的全局最优解。</p>
+<p><strong>3. 高斯-牛顿二阶展开正则化：感知曲率的自适应脊惩罚</strong></p>
+<p>直接计算高维网络上的期望扰动需要昂贵的蒙特卡洛多样本前向传递。LOTION 创新性地对平滑损失实施二阶泰勒展开。由于随机舍入噪声的均值为零（<span class="arithmatex">\(\mathbb{E}[\varepsilon] = 0\)</span>），一阶梯度项直接抵消，从而导出紧凑的二阶解析形式：</p>
+<div class="arithmatex">\[\mathcal{L}_{\text{smooth}}(w) = \mathcal{L}(w) + \frac{1}{2} \operatorname{tr}(H(w) \Sigma_\varepsilon(w)) + \mathcal{O}(\mathbb{E}[\|\varepsilon\|^3])\]</div>
+<p>由于各坐标舍入相互独立，噪声协方差矩阵为严格对角阵 <span class="arithmatex">\(\Sigma_\varepsilon = \operatorname{diag}(\sigma_1^2, \dots, \sigma_d^2)\)</span>，其中各分量的方差具备精确闭式解 <span class="arithmatex">\(\sigma_i^2 = s_{B(i)}^2 \Delta_i (1 - \Delta_i)\)</span>。针对非凸深度网络中全 Hessian 矩阵可能出现的负曲率问题，LOTION 采用外积形式的正半定高斯-牛顿（Gauss-Newton）矩阵 <span class="arithmatex">\(G(w) = \nabla_w f^\top \nabla_f^2 \ell \nabla_w f\)</span> 替代全 Hessian，得到代理目标：</p>
+<div class="arithmatex">\[\mathcal{L}_{\text{GN}}(w) = \mathcal{L}(w) + \frac{1}{2} \sum_{i=1}^d g_{ii}(w) s_{B(i)}^2 \Delta_i (1 - \Delta_i)\]</div>
+<p>该设计在物理意义上等价于向原始任务损失注入了一个加权 <span class="arithmatex">\(\ell_2\)</span> 脊正则化项。其惩罚权重由两部分相乘决定：一是曲率项 <span class="arithmatex">\(g_{ii}(w)\)</span>，二是舍入方差 <span class="arithmatex">\(s_B^2 \Delta_i (1 - \Delta_i)\)</span>。当参数处于尖锐极小值方向（<span class="arithmatex">\(g_{ii}\)</span> 极大）或处于量化区间正中央（<span class="arithmatex">\(\Delta_i = 0.5\)</span>，舍入不确定性与方差达到峰值 <span class="arithmatex">\(0.25 s_B^2\)</span>）时，正则项施加最强惩罚；反之，若参数自然靠近整数格点（<span class="arithmatex">\(\Delta_i \to 0\)</span> 或 <span class="arithmatex">\(1\)</span>）或处于平坦盆地（<span class="arithmatex">\(g_{ii} \to 0\)</span>），惩罚趋于零。这使得网络自动向着低曲率、容忍量化误差的平坦区域演化。</p>
+<h3 id="_6">损失函数 / 训练策略<a class="headerlink" href="#_6" title="Permanent link">&para;</a></h3>
+<p>在大规模语言模型（如 Transformer / OLMo 架构）的实际训练中，精确计算高斯-牛顿对角线开销过大。LOTION 采用类 Adam 的经验 Fisher 信息矩阵对角线作为实用近似，即通过反向传播梯度的平方滑动平均累积估计 <span class="arithmatex">\(g_{ii}(w) \approx \widehat{\mathbb{E}}[(\nabla_{w_i} \ell)^2]\)</span>。</p>
+<p>为降低计算图负担并提升吞吐，实践中对经验 Fisher 项阻断反向传播梯度（stop-gradient），并引入全局正则化超参数 <span class="arithmatex">\(\lambda\)</span> 进行缩放：</p>
+<div class="arithmatex">\[\mathcal{L}_{\text{LOTION}}(w) = \mathcal{L}(w) + \frac{\lambda}{2} \sum_{i=1}^d \operatorname{sg}[g_{ii}(w)] \cdot s_{B(i)}^2 \Delta_i (1 - \Delta_i)\]</div>
+<p>由于舍入方差项的计算仅涉及分块最大值尺度与逐元素取模距离，计算完全可向量化并行，计算额外开销几乎可以忽略不计。全流程在 FP32 下使用标准优化器（AdamW / SGD）进行常规反向更新，无需任何量化正向/反向模拟算子；在训练结束或周期性验证时，直接使用确定性四舍五入（Round-to-Nearest, RTN）或随机舍入（RR）固化为低比特权重部署。</p>
+<h2 id="_7">实验关键数据<a class="headerlink" href="#_7" title="Permanent link">&para;</a></h2>
+<h3 id="_8">主实验<a class="headerlink" href="#_8" title="Permanent link">&para;</a></h3>
+<p>论文在两类主流设置下评估 LOTION：一是在合成高维二次损失及双层线性网络（<span class="arithmatex">\(d=12000\)</span>）上验证优化动力学；二是在 C4 预训练数据集上基于 OLMo 架构预训练 150M 与 300M 参数的语言模型，采用 Chinchilla 最优计算预算（tokens 数量为参数量的 20 倍）以及 5× Chinchilla 预算（100× 参数量），系统对比 PTQ、QAT、RAT（Rounding-Aware Training，以随机舍入作为前向模拟并依赖 STE 反向）与 LOTION 在 INT4、INT8 及 FP4 格式下的量化验证损失。</p>
+<p>下表列出 150M 参数语言模型在 C4 验证集上的最终交叉熵损失对比（评估分别采用随机舍入 RR 与四舍五入 RTN）：</p>
+<table>
+<thead>
+<tr>
+<th>方法</th>
+<th>评估量化方式</th>
+<th>INT4 验证损失</th>
+<th>INT8 验证损失</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>PTQ</td>
+<td>RR</td>
+<td>4.686</td>
+<td>3.092</td>
+</tr>
+<tr>
+<td>PTQ</td>
+<td>RTN</td>
+<td>3.864</td>
+<td>3.085</td>
+</tr>
+<tr>
+<td>RAT (STE 梯度)</td>
+<td>RR</td>
+<td>3.608</td>
+<td>3.090</td>
+</tr>
+<tr>
+<td>QAT (STE 梯度)</td>
+<td>RTN</td>
+<td>3.315</td>
+<td>3.079</td>
+</tr>
+<tr>
+<td><strong>LOTION (本文)</strong></td>
+<td>RR</td>
+<td><strong>3.295</strong></td>
+<td><strong>3.078</strong></td>
+</tr>
+<tr>
+<td><strong>LOTION (本文)</strong></td>
+<td>RTN</td>
+<td><strong>3.276</strong></td>
+<td><strong>3.076</strong></td>
+</tr>
+</tbody>
+</table>
+<p>在 300M 参数语言模型上的最终交叉熵验证损失对比如下：</p>
+<table>
+<thead>
+<tr>
+<th>方法</th>
+<th>评估量化方式</th>
+<th>INT4 验证损失</th>
+<th>INT8 验证损失</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>PTQ</td>
+<td>RR</td>
+<td>3.9745</td>
+<td>3.0045</td>
+</tr>
+<tr>
+<td>PTQ</td>
+<td>RTN</td>
+<td>3.6062</td>
+<td>2.9992</td>
+</tr>
+<tr>
+<td>QAT (STE 梯度)</td>
+<td>RTN</td>
+<td>3.2230</td>
+<td>2.9972</td>
+</tr>
+<tr>
+<td><strong>LOTION (本文)</strong></td>
+<td>RR</td>
+<td><strong>3.1772</strong></td>
+<td><strong>2.9959</strong></td>
+</tr>
+<tr>
+<td><strong>LOTION (本文)</strong></td>
+<td>RTN</td>
+<td><strong>3.1031</strong></td>
+<td><strong>2.9905</strong></td>
+</tr>
+</tbody>
+</table>
+<h3 id="_9">消融实验与机制分析<a class="headerlink" href="#_9" title="Permanent link">&para;</a></h3>
+<p>论文在合成高维二次优化任务（<span class="arithmatex">\(d=12000\)</span>，Hessian 谱服从幂律衰减 <span class="arithmatex">\(\lambda_i \propto 1/i^{1.1}\)</span>）上进行了严格的机制对比实验。此时理论全局最优为目标权重 <span class="arithmatex">\(w^*\)</span>，PTQ 直接量化 <span class="arithmatex">\(w^*\)</span>，QAT 与 RAT 依赖直通估计器，LOTION 采用精确二阶对角展开式进行平滑优化。</p>
+<table>
+<thead>
+<tr>
+<th>优化算法</th>
+<th>评估指标 (INT4 验证损失)</th>
+<th>优化收敛状态与机理解析</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>LOTION (RR)</strong></td>
+<td><strong>0.13988</strong></td>
+<td>损失单调平滑下降，找到比解析目标更抗量化的全精度解</td>
+</tr>
+<tr>
+<td><strong>LOTION (RTN)</strong></td>
+<td><strong>0.14419</strong></td>
+<td>确定性舍入下依然保持最低损失，显著收敛于平坦极小值</td>
+</tr>
+<tr>
+<td>PTQ (RTN)</td>
+<td>0.20566</td>
+<td>直接量化理论最优全精度解 <span class="arithmatex">\(w^*\)</span>，因忽略离散网格而落入次优</td>
+</tr>
+<tr>
+<td>RAT (RR)</td>
+<td>0.33230</td>
+<td>随机前向+STE，Lemma 3 证明其梯度期望退化为普通梯度无正则效果</td>
+</tr>
+<tr>
+<td>PTQ (RR)</td>
+<td>0.40449</td>
+<td>随机量化 <span class="arithmatex">\(w^*\)</span>，误差方差未经曲率自适应加权</td>
+</tr>
+<tr>
+<td>QAT (RTN)</td>
+<td>0.79181</td>
+<td>损失轨迹剧烈锯齿状震荡，过早陷入高方差局部停滞平台</td>
+</tr>
+</tbody>
+</table>
+<h3 id="_10">关键发现<a class="headerlink" href="#_10" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>跳出 STE 的虚假收敛平台</strong>：在 150M 模型的 5× Chinchilla 扩展实验中，QAT 在训练中后期由于 STE 梯度噪声累积而陷入损失平台期无法继续下降，而 LOTION 的量化验证损失保持稳定持续下降，验证了连续平滑曲面在长程训练中的可优化优势。</li>
+<li><strong>超低比特与现代 FP4 格式的强泛化性</strong>：在非均匀的现代 FP4 格式量化中，尽管浮点表示缓解了近零区域的截断误差，PTQ 依然很早停滞；LOTION 依然显著超越 QAT，证实了曲率感知平滑在非均匀微小尺度下的普适性。</li>
+<li><strong>RAT 理论退化证伪</strong>：论文在理论上证明了在二次损失下，基于随机舍入模拟前向并配合 STE 的算法（RAT）其梯度期望恰好等于原始全精度梯度（<span class="arithmatex">\(\mathbb{E}_\varepsilon [\nabla \mathcal{L}(w+\varepsilon)] = \nabla \mathcal{L}(w)\)</span>），因而在机理上无法提供曲率正则化收益，实验结果中 RAT 性能（0.3323）大幅劣于 LOTION（0.1398）。</li>
+</ul>
+<h2 id="_11">亮点与洞察<a class="headerlink" href="#_11" title="Permanent link">&para;</a></h2>
+<ul>
+<li><strong>全局极小值保真理论</strong>：LOTION 从数学上严格证明了无偏且局部有界的随机舍入扰动期望损失不仅是连续可微函数，而且其在全精度空间内的全局极小值与原始离散分段常数量化损失的全局极小值严格重合，从根本上消除了代理函数带来的目标漂移风险。</li>
+<li><strong>随机扰动与二阶平滑的解析对齐</strong>：论文揭示了参数化随机舍入与高斯-牛顿曲率正则之间的对偶等价性，将原本需要昂贵多样本前向采样的平滑算法简化为一个极轻量的逐元素解析惩罚项，单次计算复杂度仅为 <span class="arithmatex">\(\mathcal{O}(d)\)</span>。</li>
+<li><strong>即插即用且解耦前向</strong>：该方法完全在全精度域内运行，训练阶段彻底剥离了模拟量化与假量化算子（FakeQuantize），不改变模型的前向图拓扑与内存排布，具备极高的工程可迁移性。</li>
+</ul>
+<h2 id="_12">局限与展望<a class="headerlink" href="#_12" title="Permanent link">&para;</a></h2>
+<ul>
+<li><strong>边界处导数非完全光滑</strong>：随机舍入诱导的平滑损失曲面在量化区间的离散分界点处导数依然存在不连续或未定义的情况，未来可探索结合连续核密度平滑以实现全域任意阶可微。</li>
+<li><strong>激活值量化的扩展空白</strong>：当前 LOTION 主要针对权重参数的量化感知训练，未将输入激活值动态量化纳入平滑框架。将自适应随机平滑拓展到变长序列的激活值分块量化是实现端到端低比特计算训练的重要方向。</li>
+</ul>
+<h2 id="_13">相关工作与启发<a class="headerlink" href="#_13" title="Permanent link">&para;</a></h2>
+<ul>
+<li><strong>vs QAT (Straight-Through Estimator, Bengio et al., 2013)</strong>：QAT 依靠 STE 在反向传播时强行假设量化算子导数为 1，缺乏数学收敛性且在低比特下极易震荡；LOTION 直接在损失函数层面构造期望平滑代理，反向传播使用真实梯度，保留经典优化器的非光滑收敛性保证。</li>
+<li><strong>vs NIPQ (Shin et al., 2023)</strong>：NIPQ 使用均匀噪声代理近似量化误差并额外学习位宽参数，增加了复杂超参数调优；LOTION 采用严格无偏的随机舍入闭式展开，无需引入额外可学习参数即可解析注入曲率正则。</li>
+<li><strong>vs HAWQ (Dong et al., 2019)</strong>：HAWQ 使用 Hessian 谱指导后训练阶段的逐层位宽分配；LOTION 则在端到端训练过程中动态利用高斯-牛顿对角线联合惩罚尖锐方向上的舍入方差，主动引导网络权值落入抗量化的平坦盆地。</li>
+</ul>
+<h2 id="_14">评分<a class="headerlink" href="#_14" title="Permanent link">&para;</a></h2>
+<ul>
+<li>新颖性: ⭐⭐⭐⭐⭐ 巧妙建立随机舍入与高斯-牛顿曲率正则的理论等价性，彻底避开 STE 启发式修补。</li>
+<li>实验充分度: ⭐⭐⭐⭐☆ 涵盖高维合成动力学分析以及 150M/300M LLM 预训练，INT4/INT8/FP4 覆盖全面。</li>
+<li>写作质量: ⭐⭐⭐⭐⭐ 理论推导清晰严谨，从二次动机过渡到通用高斯-牛顿近似的逻辑自洽通透。</li>
+<li>价值: ⭐⭐⭐⭐☆ 为低比特甚至 4-bit 以下大模型训练提供了兼具收敛保证与高吞吐易部署特性的新范式。</li>
+</ul>
+<!-- RELATED:START -->
+
+<div class="related-papers">
+<h2 id="_15">相关论文<a class="headerlink" href="#_15" title="Permanent link">&para;</a></h2>
+<ul>
+<li><a href="../../../ICML2026/model_compression/turning_stale_gradients_into_stable_gradients_coherent_coordinate_descent_with_i/">[ICML 2026] Turning Stale Gradients into Stable Gradients: Coherent Coordinate Descent with Implicit Landscape Smoothing for Lightweight Zeroth-Order Optimization</a></li>
+<li><a href="../../../ICLR2026/model_compression/fine-tuning_quantized_neural_networks_with_zeroth-order_optimization/">[ICLR 2026] Fine-tuning Quantized Neural Networks with Zeroth-order Optimization</a></li>
+<li><a href="../../../ACL2026/model_compression/task-stratified_knowledge_scaling_laws_for_post-training_quantized_large_languag/">[ACL 2026] Task-Stratified Knowledge Scaling Laws for Post-Training Quantized LLMs</a></li>
+<li><a href="../../../ICML2026/model_compression/making_models_unmergeable_via_scaling-sensitive_loss_landscape/">[ICML 2026] Making Models Unmergeable via Scaling-Sensitive Loss Landscape</a></li>
+<li><a href="../../../CVPR2026/model_compression/deltaquant_4-bit_video_diffusion_models_with_spatiotemporal_delta_smoothing/">[CVPR 2026] DeltaQuant: 4-bit Video Diffusion Models with Spatiotemporal Delta Smoothing</a></li>
+</ul>
+</div>
+<!-- RELATED:END -->
+
+
+
+
+
+
+
+  
+  
+
+
+
+
+
+
+                
+
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  回到页面顶部
+</button>
+        
+      </main>
+      
+        
+<footer class="md-footer" data-nosnippet>
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      
+<div class="md-copyright personal-attribution">
+  
+  <div class="personal-attribution__original">✨本站笔记由 AI 辅助生成，仅供学术参考，如有错误欢迎指正</div>
+  
+  <div class="personal-attribution__row">
+    <span class="personal-attribution__label">内容来源</span>
+    <span>基于 <a href="https://github.com/zhaoyang97/Paper-Notes">Paper-Notes · zhaoyang97</a></span>
+    <span class="personal-attribution__divider" aria-hidden="true">·</span>
+    <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/">CC BY-NC-SA 4.0</a>
+    <span class="personal-attribution__divider" aria-hidden="true">·</span>
+    <a href="../../../MyNotes/about/">版权与来源说明</a>
+  </div>
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+      <div class="md-progress" data-md-component="progress" role="progressbar"></div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "../../..", "features": ["navigation.instant", "navigation.instant.progress", "navigation.tabs", "navigation.sections", "navigation.indexes", "navigation.top", "navigation.prune", "content.code.copy", "toc.follow"], "search": "../../../assets/javascripts/workers/search.2c215733.min.js", "tags": null, "translations": {"clipboard.copied": "\u5df2\u590d\u5236", "clipboard.copy": "\u590d\u5236", "search.result.more.one": "\u5728\u8be5\u9875\u4e0a\u8fd8\u6709 1 \u4e2a\u7b26\u5408\u6761\u4ef6\u7684\u7ed3\u679c", "search.result.more.other": "\u5728\u8be5\u9875\u4e0a\u8fd8\u6709 # \u4e2a\u7b26\u5408\u6761\u4ef6\u7684\u7ed3\u679c", "search.result.none": "\u6ca1\u6709\u627e\u5230\u7b26\u5408\u6761\u4ef6\u7684\u7ed3\u679c", "search.result.one": "\u627e\u5230 1 \u4e2a\u7b26\u5408\u6761\u4ef6\u7684\u7ed3\u679c", "search.result.other": "# \u4e2a\u7b26\u5408\u6761\u4ef6\u7684\u7ed3\u679c", "search.result.placeholder": "\u952e\u5165\u4ee5\u5f00\u59cb\u641c\u7d22", "search.result.term.missing": "\u7f3a\u5c11", "select.version": "\u9009\u62e9\u5f53\u524d\u7248\u672c"}, "version": null}</script>
+    
+    
+
+      <script src="../../../assets/javascripts/bundle.d7400e89.min.js"></script>
+      
+        <script src="../../../javascripts/title-link.js"></script>
+      
+        <script src="../../../javascripts/mathjax.js"></script>
+      
+        <script src="https://unpkg.com/mathjax@3.2.2/es5/tex-mml-chtml.js"></script>
+      
+        <script src="../../../javascripts/search-page.js"></script>
+      
+    
+
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/mathjax/3.2.2/es5/tex-mml-chtml.min.js"></script>
+
+
+  </body>
+</html>

@@ -1,0 +1,2537 @@
+
+<!doctype html>
+<html lang="zh" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="[NeurIPS 2026][LLM 其他][块扩散模型] 针对块扩散大语言模型（Block dLLM）长文本推理受限于块内多 token 强行共享稀疏 KV 子集而导致传统动态估计器召回率严重下跌的难题，MAGE 利用块扩散训练赋予全掩码块的 Query 锚定特性，在去噪第 1 步执行单次精确注意力并异步提取 Top-$k$ 索引供全轨迹复用，实现近乎无损精度的同时取得高达 6.82 倍的端到端推理加速。">
+      
+      
+      
+        <link rel="canonical" href="https://flyme45.github.io/Paper-Notes/NeurIPS2026/llm_nlp/mage_all_mask_block_already_knows_where_to_look_in_block_diffusion_llm/">
+      
+      
+      
+      
+        
+      
+      
+      <link rel="icon" href="../../../assets/favicon.svg">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.7.7">
+    
+    
+
+  <title>[论文解读] MAGE: All-[MASK] Block Already Knows Where to Look in Block Diffusion LLM</title>
+
+    
+      <link rel="stylesheet" href="../../../assets/stylesheets/main.ec1eaa64.min.css">
+      
+        
+        <link rel="stylesheet" href="../../../assets/stylesheets/palette.ab4e12ef.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+    
+    
+      <link rel="stylesheet" href="../../../stylesheets/personal-attribution.css">
+    
+      <link rel="stylesheet" href="../../../stylesheets/extra.css">
+    
+    <script>__md_scope=new URL("../../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+
+<meta name="msvalidate.01" content="114D58B390D11BE882DB17E9BF9BF2F2" />
+
+
+
+
+<script data-site-url="https://flyme45.github.io/Paper-Notes/"
+        data-analytics-token="addbd9c7107a490092d47711a630688f">
+(function() {
+  var analyticsConfig = document.currentScript.dataset;
+  var canonicalHost = new URL(analyticsConfig.siteUrl).hostname;
+  if (window.location.hostname !== canonicalHost) return;
+
+  var beacon = document.createElement('script');
+  beacon.src = 'https://static.cloudflareinsights.com/beacon.min.js';
+  beacon.dataset.cfBeacon = JSON.stringify({
+    token: analyticsConfig.analyticsToken
+  });
+  document.head.appendChild(beacon);
+})();
+</script>
+
+
+
+<meta name="robots" content="index,follow,max-snippet:180,max-image-preview:large" />
+<meta name="googlebot" content="index,follow,max-snippet:180,max-image-preview:large" />
+
+
+<script>
+(function() {
+  function markChromeNoSnippet() {
+    var selectors = [
+      '.md-header', '.md-tabs', '.md-sidebar', '.md-search',
+      '.md-footer', '.md-source', '.md-top'
+    ];
+    selectors.forEach(function(selector) {
+      document.querySelectorAll(selector).forEach(function(node) {
+        node.setAttribute('data-nosnippet', '');
+      });
+    });
+  }
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', markChromeNoSnippet);
+  } else {
+    markChromeNoSnippet();
+  }
+})();
+</script>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<meta name="keywords" content="NeurIPS 2026, LLM 其他, 块扩散模型, 稀疏注意力, 长文本推理, KV Cache, 异步双流流水线" />
+
+
+<meta property="article:tag" content="NeurIPS 2026" />
+
+<meta property="article:tag" content="LLM 其他" />
+
+<meta property="article:tag" content="块扩散模型" />
+
+<meta property="article:tag" content="稀疏注意力" />
+
+<meta property="article:tag" content="长文本推理" />
+
+<meta property="article:tag" content="KV Cache" />
+
+<meta property="article:tag" content="异步双流流水线" />
+
+
+
+
+<!-- OpenGraph & Twitter Card -->
+<meta property="og:site_name" content="📚 AI Paper Notes" />
+<meta property="og:type" content="article" />
+<meta property="og:url" content="https://flyme45.github.io/Paper-Notes/NeurIPS2026/llm_nlp/mage_all_mask_block_already_knows_where_to_look_in_block_diffusion_llm/" />
+<meta property="og:title" content="[论文解读] MAGE: All-[MASK] Block Already Knows Where to Look in Block Diffusion LLM" />
+<meta property="og:description" content="[NeurIPS 2026][LLM 其他][块扩散模型] 针对块扩散大语言模型（Block dLLM）长文本推理受限于块内多 token 强行共享稀疏 KV 子集而导致传统动态估计器召回率严重下跌的难题，MAGE 利用块扩散训练赋予全掩码块的 Query 锚定特性，在去噪第 1 步执行单次精确注意力并异步提取 Top-$k$ 索引供全轨迹复用，实现近乎无损精度的同时取得高达 6.82 倍的端到端推理加速。" />
+<meta name="twitter:card" content="summary" />
+<meta name="twitter:title" content="[论文解读] MAGE: All-[MASK] Block Already Knows Where to Look in Block Diffusion LLM" />
+<meta name="twitter:description" content="[NeurIPS 2026][LLM 其他][块扩散模型] 针对块扩散大语言模型（Block dLLM）长文本推理受限于块内多 token 强行共享稀疏 KV 子集而导致传统动态估计器召回率严重下跌的难题，MAGE 利用块扩散训练赋予全掩码块的 Query 锚定特性，在去噪第 1 步执行单次精确注意力并异步提取 Top-$k$ 索引供全轨迹复用，实现近乎无损精度的同时取得高达 6.82 倍的端到端推理加速。" />
+
+
+<!-- JSON-LD: Organization (site-wide entity; referenced by @id elsewhere) -->
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "Organization",
+  "@id": "https://papernotes.org/#organization",
+  "name": "AI Paper Notes",
+  "alternateName": "论文笔记",
+  "url": "https://papernotes.org/",
+  "sameAs": [
+    "https://github.com/zhaoyang97/Paper-Notes",
+    "https://en.papernotes.org/"
+  ]
+}
+</script>
+
+<!-- JSON-LD: ScholarlyArticle (paper page) -->
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "ScholarlyArticle",
+  "name": "[\u8bba\u6587\u89e3\u8bfb] MAGE: All-[MASK] Block Already Knows Where to Look in Block Diffusion LLM",
+  "headline": "[\u8bba\u6587\u89e3\u8bfb] MAGE: All-[MASK] Block Already Knows Where to Look in Block Diffusion LLM",
+  "description": "[NeurIPS 2026][LLM \u5176\u4ed6][\u5757\u6269\u6563\u6a21\u578b] \u9488\u5bf9\u5757\u6269\u6563\u5927\u8bed\u8a00\u6a21\u578b\uff08Block dLLM\uff09\u957f\u6587\u672c\u63a8\u7406\u53d7\u9650\u4e8e\u5757\u5185\u591a token \u5f3a\u884c\u5171\u4eab\u7a00\u758f KV \u5b50\u96c6\u800c\u5bfc\u81f4\u4f20\u7edf\u52a8\u6001\u4f30\u8ba1\u5668\u53ec\u56de\u7387\u4e25\u91cd\u4e0b\u8dcc\u7684\u96be\u9898\uff0cMAGE \u5229\u7528\u5757\u6269\u6563\u8bad\u7ec3\u8d4b\u4e88\u5168\u63a9\u7801\u5757\u7684 Query \u951a\u5b9a\u7279\u6027\uff0c\u5728\u53bb\u566a\u7b2c 1 \u6b65\u6267\u884c\u5355\u6b21\u7cbe\u786e\u6ce8\u610f\u529b\u5e76\u5f02\u6b65\u63d0\u53d6 Top-$k$ \u7d22\u5f15\u4f9b\u5168\u8f68\u8ff9\u590d\u7528\uff0c\u5b9e\u73b0\u8fd1\u4e4e\u65e0\u635f\u7cbe\u5ea6\u7684\u540c\u65f6\u53d6\u5f97\u9ad8\u8fbe 6.82 \u500d\u7684\u7aef\u5230\u7aef\u63a8\u7406\u52a0\u901f\u3002",
+  "url": "https://flyme45.github.io/Paper-Notes/NeurIPS2026/llm_nlp/mage_all_mask_block_already_knows_where_to_look_in_block_diffusion_llm/",
+  "mainEntityOfPage": "https://flyme45.github.io/Paper-Notes/NeurIPS2026/llm_nlp/mage_all_mask_block_already_knows_where_to_look_in_block_diffusion_llm/",
+  "inLanguage": "zh-CN",
+  "isAccessibleForFree": true,
+  "learningResourceType": "AI paper note",
+  "genre": "论文解读",
+  
+  "keywords": "NeurIPS 2026, LLM \u5176\u4ed6, \u5757\u6269\u6563\u6a21\u578b, \u7a00\u758f\u6ce8\u610f\u529b, \u957f\u6587\u672c\u63a8\u7406, KV Cache, \u5f02\u6b65\u53cc\u6d41\u6d41\u6c34\u7ebf",
+  "about": [
+    { "@type": "Thing", "name": "NeurIPS 2026" },
+    { "@type": "Thing", "name": "LLM \u5176\u4ed6" },
+    { "@type": "Thing", "name": "\u5757\u6269\u6563\u6a21\u578b" },
+    { "@type": "Thing", "name": "\u7a00\u758f\u6ce8\u610f\u529b" },
+    { "@type": "Thing", "name": "\u957f\u6587\u672c\u63a8\u7406" },
+    { "@type": "Thing", "name": "KV Cache" },
+    { "@type": "Thing", "name": "\u5f02\u6b65\u53cc\u6d41\u6d41\u6c34\u7ebf" }
+  ],
+  
+  "datePublished": "2026-12-12",
+  "dateModified": "2026-12-12",
+  "author": { "@id": "https://papernotes.org/#organization" },
+  "publisher": { "@id": "https://papernotes.org/#organization" }
+}
+</script>
+
+
+<!-- JSON-LD: BreadcrumbList -->
+
+
+
+
+
+
+
+
+
+
+
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "BreadcrumbList",
+  "itemListElement": [
+    {
+      "@type": "ListItem",
+      "position": 1,
+      "name": "AI Paper Notes",
+      "item": "https://flyme45.github.io/Paper-Notes/"
+    },
+    {
+      "@type": "ListItem",
+      "position": 2,
+      "name": "[\u8bba\u6587\u89e3\u8bfb] MAGE: All-[MASK] Block Already Knows Where to Look in Block Diffusion LLM",
+      "item": "https://flyme45.github.io/Paper-Notes/NeurIPS2026/llm_nlp/mage_all_mask_block_already_knows_where_to_look_in_block_diffusion_llm/"
+    }
+  ]
+}
+</script>
+
+
+
+<script>
+(function() {
+  "use strict";
+  var entities = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", "#39": "'" };
+
+  // The index stores HTML-escaped titles; readers usually paste plain text.
+  function titleKey(value) {
+    return value.replace(/&(amp|lt|gt|quot|apos|#39);/g, function(_, entity) {
+      return entities[entity];
+    }).normalize("NFKC").toLowerCase()
+      .replace(/^\s*\[(?:论文解读|paper note)\]\s*/, "")
+      .replace(/[\u00ad\u200b-\u200d\ufeff]/g, "")
+      .replace(/[\p{P}\s]+/gu, " ").trim();
+  }
+
+  var distinctionKeys = new Set([
+    "oral", "spotlight", "highlight", "sac-highlight", "best-paper",
+    "best-student-paper", "best-paper-runner-up", "best-social-impact-paper",
+    "best-resource-paper", "best-theme-paper", "honorable-mention", "outstanding-paper"
+  ]);
+
+  function distinctionKey(query) {
+    var key = titleKey(query).replace(/ /g, "-");
+    if (key === "honourable-mention") key = "honorable-mention";
+    return distinctionKeys.has(key) ? key : "";
+  }
+
+  window.__pnSearchTitle = { key: titleKey, distinction: distinctionKey };
+})();
+</script>
+
+<script>
+(function() {
+  // ── Bilingual query expansion mapping (中↔英) ──
+  var P = [
+    "上下文学习|in-context learning","持续学习|continual learning","课程学习|curriculum learning",
+    "小样本学习|few-shot learning","零样本|zero-shot","元学习|meta-learning",
+    "模仿学习|imitation learning","主动学习|active learning","自监督学习|self-supervised learning",
+    "多任务学习|multi-task learning","迁移学习|transfer learning","强化学习|reinforcement learning",
+    "对比学习|contrastive learning","知识蒸馏|knowledge distillation","联邦学习|federated learning",
+    "微调|fine-tuning","预训练|pre-training","指令微调|instruction tuning",
+    "合成数据|synthetic data","数据增强|data augmentation",
+    "推理|reasoning","空间推理|spatial reasoning","视觉推理|visual reasoning",
+    "幻觉|hallucination","越狱攻击|jailbreak","对齐|alignment","奖励模型|reward model",
+    "偏好优化|preference optimization","推测解码|speculative decoding","长上下文|long context",
+    "知识编辑|knowledge editing","知识图谱|knowledge graph","代码生成|code generation",
+    "多智能体|multi-agent","具身智能|embodied ai","视觉定位|visual grounding",
+    "文生图|text-to-image","视频生成|video generation","新视角合成|novel view synthesis",
+    "运动生成|motion generation","鲁棒性|robustness","对抗攻击|adversarial attack",
+    "差分隐私|differential privacy","可解释性|interpretability","泛化|generalization",
+    "不确定性|uncertainty","异常检测|anomaly detection","因果推理|causal inference",
+    "基础模型|foundation model","世界模型|world model","扩散模型|diffusion model",
+    "目标检测|object detection","语义分割|semantic segmentation","实例分割|instance segmentation",
+    "图像分割|image segmentation","点云|point cloud","深度估计|depth estimation",
+    "光流|optical flow","姿态估计|pose estimation","图像复原|image restoration",
+    "图像生成|image generation","图像编辑|image editing","超分辨率|super-resolution",
+    "视频理解|video understanding","动作识别|action recognition","视觉问答|visual question answering",
+    "文生视频|text-to-video","语音识别|speech recognition","自动驾驶|autonomous driving",
+    "遥感|remote sensing","医学影像|medical imaging","模型压缩|model compression",
+    "量化|quantization","多模态|multi-modal","跨模态|cross-modal",
+    "图神经网络|graph neural network","注意力机制|attention mechanism",
+    "域适应|domain adaptation","领域泛化|domain generalization","分布外|out-of-distribution",
+    "开放词汇|open-vocabulary","人脸识别|face recognition","机器翻译|machine translation",
+    "情感分析|sentiment analysis","文档理解|document understanding","问答|question answering",
+    "轨迹预测|trajectory prediction","图像修复|image inpainting","去噪|denoising",
+    "模型剪枝|model pruning","参数高效微调|parameter-efficient fine-tuning",
+    "灾难性遗忘|catastrophic forgetting","3D目标检测|3d object detection",
+  ];
+  var M = {};
+  P.forEach(function(p) { var s = p.split('|'); M[s[0]] = s[1]; M[s[1]] = s[0]; });
+
+  function expand(q) {
+    var ql = q.toLowerCase().trim();
+    if (M[ql]) return q + ' ' + M[ql];
+    var extra = [], seen = {};
+    for (var t in M) {
+      if (ql.indexOf(t) !== -1 && !seen[M[t]]) { seen[M[t]] = true; extra.push(M[t]); }
+    }
+    return extra.length ? q + ' ' + extra.join(' ') : q;
+  }
+  window.__pnExpand = expand;
+})();
+</script>
+
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="custom" data-md-color-accent="deep-purple">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#mage-all-mask-block-already-knows-where-to-look-in-block-diffusion-llm" class="md-skip">
+          跳转至
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      
+
+
+<header class="md-header" data-md-component="header" data-nosnippet>
+  <nav class="md-header__inner md-grid" aria-label="页眉">
+    <a href="../../.." title="📚 AI Paper Notes" class="md-header__button md-logo" aria-label="📚 AI Paper Notes" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 21.5c-1.35-.85-3.8-1.5-5.5-1.5-1.65 0-3.35.3-4.75 1.05-.1.05-.15.05-.25.05-.25 0-.5-.25-.5-.5V6c.6-.45 1.25-.75 2-1 1.11-.35 2.33-.5 3.5-.5 1.95 0 4.05.4 5.5 1.5 1.45-1.1 3.55-1.5 5.5-1.5 1.17 0 2.39.15 3.5.5.75.25 1.4.55 2 1v14.6c0 .25-.25.5-.5.5-.1 0-.15 0-.25-.05-1.4-.75-3.1-1.05-4.75-1.05-1.7 0-4.15.65-5.5 1.5M12 8v11.5c1.35-.85 3.8-1.5 5.5-1.5 1.2 0 2.4.15 3.5.5V7c-1.1-.35-2.3-.5-3.5-.5-1.7 0-4.15.65-5.5 1.5m1 3.5c1.11-.68 2.6-1 4.5-1 .91 0 1.76.09 2.5.28V9.23c-.87-.15-1.71-.23-2.5-.23q-2.655 0-4.5.84zm4.5.17c-1.71 0-3.21.26-4.5.79v1.69c1.11-.65 2.6-.99 4.5-.99 1.04 0 1.88.08 2.5.24v-1.5c-.87-.16-1.71-.23-2.5-.23m2.5 2.9c-.87-.16-1.71-.24-2.5-.24-1.83 0-3.33.27-4.5.8v1.69c1.11-.66 2.6-.99 4.5-.99 1.04 0 1.88.08 2.5.24z"/></svg>
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            📚 AI Paper Notes
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              [论文解读] MAGE: All-[MASK] Block Already Knows Where to Look in Block Diffusion LLM
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: light)" data-md-color-scheme="default" data-md-color-primary="custom" data-md-color-accent="deep-purple"  aria-label="切换暗色模式"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="切换暗色模式" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 7a5 5 0 0 1 5 5 5 5 0 0 1-5 5 5 5 0 0 1-5-5 5 5 0 0 1 5-5m0 2a3 3 0 0 0-3 3 3 3 0 0 0 3 3 3 3 0 0 0 3-3 3 3 0 0 0-3-3m0-7 2.39 3.42C13.65 5.15 12.84 5 12 5s-1.65.15-2.39.42zM3.34 7l4.16-.35A7.2 7.2 0 0 0 5.94 8.5c-.44.74-.69 1.5-.83 2.29zm.02 10 1.76-3.77a7.131 7.131 0 0 0 2.38 4.14zM20.65 7l-1.77 3.79a7.02 7.02 0 0 0-2.38-4.15zm-.01 10-4.14.36c.59-.51 1.12-1.14 1.54-1.86.42-.73.69-1.5.83-2.29zM12 22l-2.41-3.44c.74.27 1.55.44 2.41.44.82 0 1.63-.17 2.37-.44z"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: dark)" data-md-color-scheme="slate" data-md-color-primary="indigo" data-md-color-accent="deep-purple"  aria-label="切换亮色模式"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="切换亮色模式" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="m17.75 4.09-2.53 1.94.91 3.06-2.63-1.81-2.63 1.81.91-3.06-2.53-1.94L12.44 4l1.06-3 1.06 3zm3.5 6.91-1.64 1.25.59 1.98-1.7-1.17-1.7 1.17.59-1.98L15.75 11l2.06-.05L18.5 9l.69 1.95zm-2.28 4.95c.83-.08 1.72 1.1 1.19 1.85-.32.45-.66.87-1.08 1.27C15.17 23 8.84 23 4.94 19.07c-3.91-3.9-3.91-10.24 0-14.14.4-.4.82-.76 1.27-1.08.75-.53 1.93.36 1.85 1.19-.27 2.86.69 5.83 2.89 8.02a9.96 9.96 0 0 0 8.02 2.89m-1.64 2.02a12.08 12.08 0 0 1-7.8-3.47c-2.17-2.19-3.33-5-3.49-7.82-2.81 3.14-2.7 7.96.31 10.98 3.02 3.01 7.84 3.12 10.98.31"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    <a class="md-header__button md-icon pn-header-search" href="../../../search/" aria-label="搜论文" title="搜论文 (按 / 快捷搜索)">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+      <span class="pn-header-search__label">搜论文</span>
+      <kbd class="pn-header-search__kbd" aria-hidden="true">/</kbd>
+    </a>
+    
+      <div class="md-header__source">
+        <a href="https://github.com/zhaoyang97/Paper-Notes" title="前往仓库" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    Star on GitHub
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+            
+
+<nav class="md-tabs" aria-label="标签" data-md-component="tabs" data-nosnippet>
+  <div class="md-grid">
+    <ul class="md-tabs__list">
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../EMNLP2026/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  📄 EMNLP2026
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../../.." class="md-tabs__link">
+        
+  
+  
+    
+  
+  🏠 首页
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../AAAI2027/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  🤖 AAAI2027
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../CVPR2026/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  📷 CVPR2026
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../ICLR2026/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  🔬 ICLR2026
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../ECCV2026/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  🎞️ ECCV2026
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../ACL2026/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  💬 ACL2026
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../ICML2026/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  🧪 ICML2026
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../AAAI2026/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  🤖 AAAI2026
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../NeurIPS2025/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  🧠 NeurIPS2025
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../ICCV2025/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  📹 ICCV2025
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../ICML2025/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  🧪 ICML2025
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../ACL2025/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  💬 ACL2025
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../CVPR2025/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  📷 CVPR2025
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../ECCV2024/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  🎞️ ECCV2024
+
+        </a>
+      </li>
+    
+  
+
+      
+    </ul>
+  </div>
+</nav>
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+  
+    
+    
+    <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" data-nosnippet >
+      <div class="md-sidebar__scrollwrap">
+        <div class="md-sidebar__inner">
+          
+
+
+  
+
+
+<nav class="md-nav md-nav--primary md-nav--lifted" aria-label="导航栏" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="../../.." title="📚 AI Paper Notes" class="md-nav__button md-logo" aria-label="📚 AI Paper Notes" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 21.5c-1.35-.85-3.8-1.5-5.5-1.5-1.65 0-3.35.3-4.75 1.05-.1.05-.15.05-.25.05-.25 0-.5-.25-.5-.5V6c.6-.45 1.25-.75 2-1 1.11-.35 2.33-.5 3.5-.5 1.95 0 4.05.4 5.5 1.5 1.45-1.1 3.55-1.5 5.5-1.5 1.17 0 2.39.15 3.5.5.75.25 1.4.55 2 1v14.6c0 .25-.25.5-.5.5-.1 0-.15 0-.25-.05-1.4-.75-3.1-1.05-4.75-1.05-1.7 0-4.15.65-5.5 1.5M12 8v11.5c1.35-.85 3.8-1.5 5.5-1.5 1.2 0 2.4.15 3.5.5V7c-1.1-.35-2.3-.5-3.5-.5-1.7 0-4.15.65-5.5 1.5m1 3.5c1.11-.68 2.6-1 4.5-1 .91 0 1.76.09 2.5.28V9.23c-.87-.15-1.71-.23-2.5-.23q-2.655 0-4.5.84zm4.5.17c-1.71 0-3.21.26-4.5.79v1.69c1.11-.65 2.6-.99 4.5-.99 1.04 0 1.88.08 2.5.24v-1.5c-.87-.16-1.71-.23-2.5-.23m2.5 2.9c-.87-.16-1.71-.24-2.5-.24-1.83 0-3.33.27-4.5.8v1.69c1.11-.66 2.6-.99 4.5-.99 1.04 0 1.88.08 2.5.24z"/></svg>
+
+    </a>
+    📚 AI Paper Notes
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/zhaoyang97/Paper-Notes" title="前往仓库" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    Star on GitHub
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../EMNLP2026/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    📄 EMNLP2026
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../.." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    🏠 首页
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../AAAI2027/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    🤖 AAAI2027
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../CVPR2026/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    📷 CVPR2026
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../ICLR2026/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    🔬 ICLR2026
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../ECCV2026/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    🎞️ ECCV2026
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../ACL2026/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    💬 ACL2026
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../ICML2026/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    🧪 ICML2026
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../AAAI2026/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    🤖 AAAI2026
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../NeurIPS2025/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    🧠 NeurIPS2025
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../ICCV2025/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    📹 ICCV2025
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../ICML2025/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    🧪 ICML2025
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../ACL2025/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    💬 ACL2025
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../CVPR2025/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    📷 CVPR2025
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../ECCV2024/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    🎞️ ECCV2024
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+        </div>
+      </div>
+    </div>
+  
+  
+    
+    
+    <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" data-nosnippet >
+      <div class="md-sidebar__scrollwrap">
+        <div class="md-sidebar__inner">
+          
+
+<nav class="md-nav md-nav--secondary" aria-label="目录">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      目录
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#_1" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        一句话总结
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_2" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        研究背景与动机
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_3" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        方法详解
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_6" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        实验关键数据
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_10" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        亮点与洞察
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_11" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        局限与展望
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_12" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        相关工作与启发
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_13" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        评分
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_14" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        相关论文
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+        </div>
+      </div>
+    </div>
+  
+
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+
+  
+  
+  
+  
+<aside class="paper-seo-summary" aria-label="论文摘要">
+  <p class="paper-seo-summary__desc">[NeurIPS 2026][LLM 其他][块扩散模型] 针对块扩散大语言模型（Block dLLM）长文本推理受限于块内多 token 强行共享稀疏 KV 子集而导致传统动态估计器召回率严重下跌的难题，MAGE 利用块扩散训练赋予全掩码块的 Query 锚定特性，在去噪第 1 步执行单次精确注意力并异步提取 Top-$k$ 索引供全轨迹复用，实现近乎无损精度的同时取得高达 6.82 倍的端到端推理加速。</p>
+  
+  <p class="paper-seo-summary__tags">标签：NeurIPS 2026 · LLM 其他 · 块扩散模型 · 稀疏注意力 · 长文本推理 · KV Cache · 异步双流流水线</p>
+  
+</aside>
+  
+
+
+                  
+
+  <nav class="md-tags" >
+    
+      
+      
+      
+      
+        <span class="md-tag">NeurIPS 2026</span>
+      
+    
+      
+      
+      
+      
+        <span class="md-tag">LLM 其他</span>
+      
+    
+      
+      
+      
+      
+        <span class="md-tag">块扩散模型</span>
+      
+    
+      
+      
+      
+      
+        <span class="md-tag">稀疏注意力</span>
+      
+    
+      
+      
+      
+      
+        <span class="md-tag">长文本推理</span>
+      
+    
+      
+      
+      
+      
+        <span class="md-tag">KV Cache</span>
+      
+    
+      
+      
+      
+      
+        <span class="md-tag">异步双流流水线</span>
+      
+    
+  </nav>
+
+
+  
+  
+
+
+<h1 id="mage-all-mask-block-already-knows-where-to-look-in-block-diffusion-llm">MAGE: All-[MASK] Block Already Knows Where to Look in Block Diffusion LLM<a class="headerlink" href="#mage-all-mask-block-already-knows-where-to-look-in-block-diffusion-llm" title="Permanent link">&para;</a></h1>
+<p><strong>会议</strong>: NeurIPS 2026<br />
+<strong>arXiv</strong>: <a href="https://arxiv.org/abs/2602.14209">2602.14209</a><br />
+<strong>论文</strong>: <a href="https://arxiv.org/abs/2602.14209">https://arxiv.org/abs/2602.14209</a><br />
+<strong>领域</strong>: LLM 其他<br />
+<strong>关键词</strong>: 块扩散模型, 稀疏注意力, 长文本推理, KV Cache, 异步双流流水线</p>
+<h2 id="_1">一句话总结<a class="headerlink" href="#_1" title="Permanent link">&para;</a></h2>
+<p>针对块扩散大语言模型（Block dLLM）长文本推理受限于块内多 token 强行共享稀疏 KV 子集而导致传统动态估计器召回率严重下跌的难题，MAGE 利用块扩散训练赋予全掩码块的 Query 锚定特性，在去噪第 1 步执行单次精确注意力并异步提取 Top-<span class="arithmatex">\(k\)</span> 索引供全轨迹复用，实现近乎无损精度的同时取得高达 6.82 倍的端到端推理加速。</p>
+<h2 id="_2">研究背景与动机<a class="headerlink" href="#_2" title="Permanent link">&para;</a></h2>
+<p>块扩散大语言模型（Block dLLM，如 Fast-dLLM v2、SDAR、LLaDA 2.0）通过将预训练自回归（AR）架构改造为支持精确前缀 KV Cache 的块级非自回归扩散生成，既保留了因果模型的生成质量与缓存可扩展性，又通过并行解码显著提升了推理吞吐。然而，随着提示与生成序列扩展到超长上下文（32K–128K+），自注意力计算逐渐被庞大 KV Cache 的高带宽显存（HBM）访问延迟主导。在 AR 场景下，基于重要性估计仅访问 Top-<span class="arithmatex">\(k\)</span> 键值对的稀疏注意力（如 Quest）已被证明能大幅节约显存带宽；而在完全双向扩散模型中，也有 SparseD 等前置阶段固定掩码方案。但直接将这些现成稀疏估计器移植到块扩散模型时，却遭遇了严重的结构性失配与准确率滑坡。</p>
+<p>这一失配的核心矛盾在于块扩散独特的计算模式：在一个大小为 <span class="arithmatex">\(B\)</span> 的生成块内，<span class="arithmatex">\(B\)</span> 个 token 是作为一个前向批次协同计算并共享单次矩阵乘法的，这意味着硬件上所有 <span class="arithmatex">\(B\)</span> 个 token 必须强制绑定并共享完全相同的一组前缀 KV 索引，而无法像自回归模型那样为每个 token 独立定制专属的 Top-<span class="arithmatex">\(k\)</span> 缓存子集。实测表明，块内 <span class="arithmatex">\(B=32\)</span> 个 token 各自独立偏好的 Top-<span class="arithmatex">\(k\)</span> 集合之并集平均膨胀至单 token 预算的 4.5 倍以上，导致像 Quest 这类逐页轻量估计器在块平均投影下估计准确率暴跌高达 25%；而像 SparseD 这类在前 20% 去噪步固定注意力的方法，不仅在前置阶段引入高昂的稠密开销，且在块间无法动态刷新稀疏模式。</p>
+<p>然而，块扩散独特的训练目标也孕育了全新的突破口：模型在预训练时被要求在任意噪声掩码下重构目标真实 token，这种强监督压力迫使块内隐藏状态与 Query 向量在跨噪声级别上高度对齐，使得去噪首步的全掩码块（All-[MASK] Block）平均 Query 已经稳定锁定了整个去噪轨迹中 block-level 的关键上下文注意力分布。<strong>核心 idea：本文利用块扩散训练目标诱导的全掩码块锚定特性，提出首个面向 Block dLLM 的无需训练稀疏注意力方法 MAGE——仅在去噪首步（Step 1）执行一次精确注意力并利用异步 CUDA 流重叠 Top-<span class="arithmatex">\(k\)</span> 索引选择，随后在块内剩余 <span class="arithmatex">\(T-1\)</span> 步去噪中全程冻结复用该索引集合，以单步摊销开销彻底化解块共享 KV 估计的精度与延迟冲突。</strong></p>
+<h2 id="_3">方法详解<a class="headerlink" href="#_3" title="Permanent link">&para;</a></h2>
+<h3 id="_4">整体框架<a class="headerlink" href="#_4" title="Permanent link">&para;</a></h3>
+<p>MAGE（[MASK]-Guided Sparse Attention）针对块扩散生成中每个 block 的 <span class="arithmatex">\(T\)</span> 步去噪轨迹，分为首步精确锚定（Phase 1）与后续步稀疏去噪（Phase 2）两个阶段。在 Phase 1，针对初始的全掩码状态输入，模型在主流（Main Stream）正常执行 FlashAttention 与前馈网络（FFN）；同时通过非阻塞方式将投影生成的 Query 向量推送到专用的选择流（Select Stream），异步计算该层完整的 Query-Key 相似度矩阵并沿块内多 token 与多 Query 头求均值，精确截取 Top-<span class="arithmatex">\(k\)</span> 块级前缀 KV 索引 <span class="arithmatex">\(\mathcal{S}^{*\ell}_{b,h}\)</span>。在 Phase 2，去噪步 <span class="arithmatex">\(s \in [2, T]\)</span> 直接从显存中索引加载这 <span class="arithmatex">\(k\)</span> 个 KV 缓存项执行稀疏 FlashInfer 注意力，彻底省去后续所有估计开销。</p>
+<pre class="mermaid"><code>%%{init: {'flowchart': {'rankSpacing': 24, 'nodeSpacing': 28, 'padding': 6, 'wrappingWidth': 400}}}%%
+flowchart TD
+    A["输入块：B 个全 [MASK] Token (Step 1)"] --&gt; B["QKV 线性投影与非阻塞分流&lt;br/&gt;生成 Q, K, V 并解耦硬件通路"]
+    B --&gt; C["主流：稠密前向计算&lt;br/&gt;FlashAttention + FFN 隐藏开销"]
+    B --&gt; D["选择流：全掩码块锚定估计&lt;br/&gt;Q·K^T 矩阵乘与多头多位置平均"]
+    D --&gt; E["精确 Top-k 块级索引提取&lt;br/&gt;获得全局稳定的前缀 KV 子集"]
+    C &amp; E --&gt; F["同步流状态与索引落盘&lt;br/&gt;锁定层级 Block KV 索引集合"]
+    F --&gt; G["多步稀疏去噪阶段 (Step 2 到 T)&lt;br/&gt;冻结复用 Top-k 索引执行稀疏注意力"]
+    G --&gt; H["高置信度 Token 解掩码输出&lt;br/&gt;写入 KV Cache 推进下一生成块"]</code></pre>
+<h3 id="_5">关键设计<a class="headerlink" href="#_5" title="Permanent link">&para;</a></h3>
+<p><strong>1. 全掩码块锚定机制：消除块共享约束下的动态估计误差</strong>
+针对块扩散中 <span class="arithmatex">\(B\)</span> 个 token 必须共享单组 Top-<span class="arithmatex">\(k\)</span> 缓存导致现有估算器召回率下降达 25% 的痛点，MAGE 没有妥协采用粗粒度的页面上下界估计，而是从第一原理出发直接计算真实 oracle。论文严格验证了从训练目标到 Query 几何稳定性的五级传递链（Prediction Agreement <span class="arithmatex">\(\to\)</span> Hidden State Alignment <span class="arithmatex">\(\to\)</span> Per-position Query Gap <span class="arithmatex">\(\to\)</span> Block-average Query Gap <span class="arithmatex">\(\to\)</span> Top-<span class="arithmatex">\(k\)</span> Stability）：块扩散损失在伯努利掩码 <span class="arithmatex">\(\mathbf{m} \sim \text{Bern}(t)^B\)</span> 下对所有掩码位置最小化与真实分布的 KL 散度，这迫使不同噪声步下的隐藏状态表征相互贴近；根据 Jensen 不等式，块内平均 Query <span class="arithmatex">\(\bar{q}^{(t)} = \frac{1}{B}\sum_{i=1}^B q_i^{(t)}\)</span> 的漂移上界严格小于单位置 Query 均方差：
+$<span class="arithmatex">\(\Big\|\mathbb{E}_{\mathbf{m}}[\bar{q}^{(\mathbf{m}^{*})}-\bar{q}^{(\mathbf{m})}]\Big\| \le \frac{1}{B}\sum_{i=1}^{B}\|\bar{\delta}_{i}\|\)</span>$
+因此，全掩码状态（<span class="arithmatex">\(t=1\)</span>）下的块平均 Query 与固定前缀 Key 的交互，高度决定了整个去噪轨迹的注意力质量。在 Step 1 处直接求取每头每位置注意力权重的无偏平均值并选取 Top-<span class="arithmatex">\(k\)</span> 集合：
+$<span class="arithmatex">\(\mathcal{S}^{*\ell}_{b,h} = \operatorname{Top-}k\!\left(\frac{1}{GB}\sum_{g\in\text{group}(h)}\sum_{q\in b}\mathbf{A}^{(1)}_{\ell}[g, q, :]\right)\)</span>$
+这彻底去除了诸如 Quest 等方法由于页面最大最小值松弛所引入的估算误差，在 <span class="arithmatex">\(k=512\)</span> 下召回率稳定超过 84%，不仅全面超越块级 Quest，甚至反超逐 token Quest 的表现。</p>
+<p><strong>2. 异步双流重叠流水线：零气泡隐藏首步精确选择开销</strong>
+为了在 Step 1 获得精确注意力打分而不阻塞前向计算的关键路径，MAGE 设计了基于多 CUDA Stream 的异步解耦流水线。在主流上，注意力计算采用 FlashAttention 实现（不将完整的注意力权重矩阵写回全局显存），随后立即进入计算密集型（Compute-bound）的 MLP/FFN 计算；而在投影出 Query 矩阵 <span class="arithmatex">\(\mathbf{Q}_\ell^{(1)}\)</span> 的瞬间，主流通过非阻塞事件将其句柄推入选择流。选择流独立调度访存密集型（Memory-bound）的 <span class="arithmatex">\(\mathbf{Q}\mathbf{K}^\top\)</span> 批矩阵乘法与 Top-<span class="arithmatex">\(k\)</span> 归约。由于两套算子在 GPU 架构上分别受限于张量计算核心（Tensor Cores）与高带宽显存（HBM）吞吐，二者能无竞争地完美并发重叠，使得 Step 1 相比于普通精确注意力的额外关键路径延迟开销极低（仅 +1.9% 至 +6.4%）。两流仅在当前块首步结束时执行一次全局同步，从而在后续 <span class="arithmatex">\(T-1\)</span> 步中无需任何中间同步屏障。</p>
+<p><strong>3. 全轨迹稀疏缓存复用：摊销开销并最大化稀疏加速比</strong>
+在 Phase 2（Step <span class="arithmatex">\(s \in [2, T]\)</span>）中，去噪过程不断将预测概率高于置信阈值（如 <span class="arithmatex">\(p_{\text{conf}}=0.95\)</span>）的掩码位置确定为真实词。传统自回归稀疏方法需要在每个步骤重新执行候选筛选，而 MAGE 基于第一设计点的稳定性结论，在剩余的 <span class="arithmatex">\(T-1\)</span> 步中对当前层的所有 Query 严格复用 Phase 1 缓存的 <span class="arithmatex">\(\mathcal{S}^{*\ell}_{b,h}\)</span>。底层注意力算子直接退化为只收集 <span class="arithmatex">\(k\)</span> 个显存块的轻量 FlashInfer 稀疏核函数计算：
+$<span class="arithmatex">\(\mathbf{o}_{\ell,h} = \operatorname{SparseAttn}\bigl(\mathbf{Q}_{\ell,h}, \mathbf{K}_{\ell,h}, \mathbf{V}_{\ell,h}, \mathcal{C}[\mathcal{S}^{*\ell}_{b,h}]\bigr)\)</span>$
+整条去噪轨迹中，稠密精确计算的开销被分摊为仅占 <span class="arithmatex">\(1/T\)</span>，在 <span class="arithmatex">\(T=32\)</span> 步的典型生成设置下，其余 31 步均以纯稀疏注意力满速运行，单步速度相比精确注意力提升 2.85 到 5.39 倍，端到端彻底释放出长上下文下受限于 KV 访存带宽的算力潜力。</p>
+<h2 id="_6">实验关键数据<a class="headerlink" href="#_6" title="Permanent link">&para;</a></h2>
+<h3 id="_7">主实验<a class="headerlink" href="#_7" title="Permanent link">&para;</a></h3>
+<p>论文在 NVIDIA H100 GPU 上针对三大开源 Block dLLM 家族（Fast-dLLM v2 7B、SDAR-8B-Chat、LLaDA 2.0 mini）开展评测，覆盖 LongBench 的 6 个经典长文本评测任务（单文档问答 NarrativeQA/Qasper、多文档问答 HotpotQA、少样本问答 TriviaQA、长文本摘要 QMSum、代码补全 RepoBench-P）。所有稀疏对比方法统一保留前 2 层做精确注意力，生成块大小设为 <span class="arithmatex">\(B=32\)</span>。</p>
+<p>下表列出 LongBench 在 <span class="arithmatex">\(k=512\)</span> 预算下的平均与分项基准表现：</p>
+<table>
+<thead>
+<tr>
+<th>模型</th>
+<th>方法</th>
+<th>HotpotQA</th>
+<th>NarrativeQA</th>
+<th>Qasper</th>
+<th>QMSum</th>
+<th>RepoBench-P</th>
+<th>TriviaQA</th>
+<th>平均得分</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Fast-dLLM v2 7B</strong></td>
+<td>Exact Attention</td>
+<td>42.38</td>
+<td>23.63</td>
+<td>36.66</td>
+<td>24.16</td>
+<td>51.84</td>
+<td>75.49</td>
+<td>42.36</td>
+</tr>
+<tr>
+<td></td>
+<td><strong>MAGE (本文)</strong></td>
+<td><strong>39.33</strong></td>
+<td><strong>24.23</strong></td>
+<td><strong>33.41</strong></td>
+<td><strong>23.94</strong></td>
+<td><strong>51.71</strong></td>
+<td><strong>75.65</strong></td>
+<td><strong>41.38</strong></td>
+</tr>
+<tr>
+<td></td>
+<td>Quest</td>
+<td>34.74</td>
+<td>15.31</td>
+<td>31.60</td>
+<td>22.85</td>
+<td>46.69</td>
+<td>61.86</td>
+<td>35.51</td>
+</tr>
+<tr>
+<td></td>
+<td>SparseD</td>
+<td>40.93</td>
+<td>22.93</td>
+<td>31.65</td>
+<td>22.90</td>
+<td>51.96</td>
+<td>70.20</td>
+<td>40.09</td>
+</tr>
+<tr>
+<td><strong>SDAR-8B-Chat</strong></td>
+<td>Exact Attention</td>
+<td>59.59</td>
+<td>28.94</td>
+<td>31.02</td>
+<td>24.41</td>
+<td>50.04</td>
+<td>88.83</td>
+<td>47.14</td>
+</tr>
+<tr>
+<td></td>
+<td><strong>MAGE (本文)</strong></td>
+<td><strong>57.17</strong></td>
+<td><strong>28.74</strong></td>
+<td><strong>31.11</strong></td>
+<td><strong>23.97</strong></td>
+<td><strong>48.41</strong></td>
+<td><strong>88.21</strong></td>
+<td><strong>46.27</strong></td>
+</tr>
+<tr>
+<td></td>
+<td>Quest</td>
+<td>49.93</td>
+<td>24.19</td>
+<td>25.68</td>
+<td>21.48</td>
+<td>41.29</td>
+<td>86.23</td>
+<td>41.47</td>
+</tr>
+<tr>
+<td></td>
+<td>SparseD</td>
+<td>56.54</td>
+<td>26.22</td>
+<td>26.47</td>
+<td>21.75</td>
+<td>48.38</td>
+<td>86.70</td>
+<td>44.34</td>
+</tr>
+<tr>
+<td><strong>LLaDA 2.0 mini</strong></td>
+<td>Exact Attention</td>
+<td>60.29</td>
+<td>27.91</td>
+<td>46.19</td>
+<td>22.86</td>
+<td>57.11</td>
+<td>86.43</td>
+<td>50.13</td>
+</tr>
+<tr>
+<td></td>
+<td><strong>MAGE (本文)</strong></td>
+<td><strong>58.48</strong></td>
+<td><strong>28.48</strong></td>
+<td><strong>46.41</strong></td>
+<td><strong>22.86</strong></td>
+<td><strong>56.18</strong></td>
+<td><strong>86.70</strong></td>
+<td><strong>49.85</strong></td>
+</tr>
+<tr>
+<td></td>
+<td>Quest</td>
+<td>55.37</td>
+<td>18.40</td>
+<td>40.50</td>
+<td>21.43</td>
+<td>53.83</td>
+<td>84.26</td>
+<td>45.63</td>
+</tr>
+<tr>
+<td></td>
+<td>SparseD</td>
+<td>59.65</td>
+<td>24.90</td>
+<td>44.25</td>
+<td>22.05</td>
+<td>56.74</td>
+<td>86.43</td>
+<td>49.00</td>
+</tr>
+</tbody>
+</table>
+<h3 id="_8">消融实验<a class="headerlink" href="#_8" title="Permanent link">&para;</a></h3>
+<p>论文验证了块扩散预训练模型与未进行块扩散微调的自回归原始骨干（Backbone）在各阶段特征对齐指标上的差异，证明了锚定现象是块扩散训练机制诱导的内在属性（而非预训练模型通有特征）：</p>
+<table>
+<thead>
+<tr>
+<th>骨干 vs 训练后模型</th>
+<th>阶段 1: 预测 KL 散度 <span class="arithmatex">\(\downarrow\)</span></th>
+<th>阶段 2: 隐藏状态 L2 差距 <span class="arithmatex">\(\downarrow\)</span></th>
+<th>阶段 3: 单位置 Query 差距 <span class="arithmatex">\(\downarrow\)</span></th>
+<th>阶段 4: 块平均 Query 差距 <span class="arithmatex">\(\downarrow\)</span></th>
+<th>阶段 5: Top-<span class="arithmatex">\(k\)</span> 召回率 (<span class="arithmatex">\(k=512\)</span>) <span class="arithmatex">\(\uparrow\)</span></th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Qwen3-8B (骨干)</td>
+<td>2.40</td>
+<td>0.57</td>
+<td>0.38</td>
+<td>0.28</td>
+<td>0.808</td>
+<td>基础自回归模型</td>
+</tr>
+<tr>
+<td>SDAR-8B-Chat (训练后)</td>
+<td>1.38 (-43%)</td>
+<td>0.53 (-8%)</td>
+<td>0.34 (-13%)</td>
+<td>0.22 (-23%)</td>
+<td><strong>0.852 (+5%)</strong></td>
+<td>块级 Query 显著稳定</td>
+</tr>
+<tr>
+<td>Qwen2.5-7B (骨干)</td>
+<td>5.66</td>
+<td>0.94</td>
+<td>0.38</td>
+<td>0.27</td>
+<td>0.753</td>
+<td>基础自回归模型</td>
+</tr>
+<tr>
+<td>Fast-dLLM v2 7B (训练后)</td>
+<td>2.08 (-63%)</td>
+<td>0.78 (-17%)</td>
+<td>0.28 (-27%)</td>
+<td>0.18 (-35%)</td>
+<td><strong>0.826 (+10%)</strong></td>
+<td>跨步预测 KL 大幅收敛</td>
+</tr>
+<tr>
+<td>Ling-mini-base-2.0 (骨干)</td>
+<td>2.61</td>
+<td>0.70</td>
+<td>0.45</td>
+<td>0.30</td>
+<td>0.769</td>
+<td>基础自回归模型</td>
+</tr>
+<tr>
+<td>LLaDA 2.0 mini (训练后)</td>
+<td>0.99 (-62%)</td>
+<td>0.57 (-19%)</td>
+<td>0.36 (-20%)</td>
+<td>0.24 (-20%)</td>
+<td><strong>0.851 (+11%)</strong></td>
+<td>全掩码锚定召回率跃升</td>
+</tr>
+</tbody>
+</table>
+<h3 id="_9">关键发现<a class="headerlink" href="#_9" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>近乎无损的精度恢复</strong>：在 <span class="arithmatex">\(k=512\)</span> 甚至极度激进的 <span class="arithmatex">\(k=256\)</span> 设定下，MAGE 在全部三款模型上的表现均紧跟 Exact Attention（<span class="arithmatex">\(k=512\)</span> 下平均降幅分别仅有 0.98、0.87 与 0.28 分），而 Quest 因块级共享近似误差导致平均掉点高达 4.50–6.85 分。在检索密集型任务（NarrativeQA、HotpotQA）中，MAGE 的精度领先优势尤为突出。</li>
+<li><strong>端到端推理大幅加速</strong>：在 128K 超长上下文（采用 NTK-RoPE 外推）及 <span class="arithmatex">\(k=1024\)</span> 预算下，MAGE 在 SDAR-8B-Chat 上实现了相对 Exact Attention 高达 <strong>6.82 倍</strong>的端到端单块生成时间（TPOB）加速，在 Fast-dLLM v2 上加速达 5.86 倍，在 LLaDA 2.0 mini 上加速达 3.67 倍；相较现有基线，MAGE 比 Quest 快 3.35 倍，比 SparseD 快 2.28 倍。</li>
+<li><strong>大海捞针（NIAH）鲁棒性</strong>：在 8K 到 32K 长度的 NIAH 测试中，MAGE 几乎完美复现了精确注意力的全绿检索能力（8K 检索得分 97 分，对比 Exact 的 98 分），而 SparseD 由于跨块未及时刷新掩码导致大范围失常（仅得 17 分），Quest 在超过 12K 后则完全崩溃。</li>
+</ul>
+<h2 id="_10">亮点与洞察<a class="headerlink" href="#_10" title="Permanent link">&para;</a></h2>
+<ul>
+<li><strong>深刻揭示了块扩散训练机制对表征几何的重构效应</strong>：论文不仅提出了算法，更从理论和实证上构建起严密的五级传递链，指出了“扩散模型去噪多步中 Query 漂移微弱”并非凭空假设，而是独立伯努利掩码监督目标迫使各步表征对齐的必然产物。</li>
+<li><strong>算力与访存维度的巧妙解耦与硬件重叠</strong>：MAGE 敏锐捕捉到底层算子硬件特性的差异，利用独立 CUDA 流将访存受限的精确矩阵乘与 Top-<span class="arithmatex">\(k\)</span> 选择完全掩盖在算力受限的主流 FFN 之后，将通常十分沉重的精确选择开销压缩到临界路径仅有 +1.9%–6.4% 的微小延迟。</li>
+<li><strong>为块级并行非自回归架构的系统落地树立范式</strong>：块扩散模型长久以来被视为有望兼备并行与自回归优势的理想路线，MAGE 首次填补了其在超长文本推理下缺失专属稀疏注意力的空白，使得 Block dLLM 在百 K 上下文下的落地实用性显著增强。</li>
+</ul>
+<h2 id="_11">局限与展望<a class="headerlink" href="#_11" title="Permanent link">&para;</a></h2>
+<ul>
+<li><strong>短上下文加速收益收敛</strong>：MAGE 重点攻克的是超长上下文下由 KV Cache 访存引起的带宽墙问题；当序列长度较短（例如低于 8K）时，模型推理时间主要被 FFN 与投影矩阵计算占据，MAGE 的端到端加速收益会相应收缩。</li>
+<li><strong>显存占用本身未作物理压缩</strong>：MAGE 减少的是自注意力阶段对 KV Cache 的实际传输与访问量，但未释放非活跃 KV 块所占用的显存物理空间；未来可考虑与非活跃缓存卸载（Offloading）或量化压缩技术相结合。</li>
+<li><strong>固定 Top-<span class="arithmatex">\(k\)</span> 预算的层间均一性</strong>：目前 MAGE 在各 Transformer 层间应用了静态且一致的 <span class="arithmatex">\(k\)</span> 参数，未来引入自适应层间预算动态分配有望进一步挖掘压缩极限。</li>
+</ul>
+<h2 id="_12">相关工作与启发<a class="headerlink" href="#_12" title="Permanent link">&para;</a></h2>
+<ul>
+<li><strong>vs Quest (AR 稀疏注意力代表)</strong>: Quest 针对单 token 生成在每个解码步使用 Page-level 极值估算候选，移至块扩散时因块内共享使得多 token 并集庞大，估算准确率骤降 25% 且每步估计阻塞流水线；MAGE 洞察到扩散步间的稳定性，仅在首步运行一次精确双流选择，完全避免了轻量估计器的近似误差与步步估算的累积延迟。</li>
+<li><strong>vs SparseD (双向扩散稀疏注意力代表)</strong>: SparseD 针对完全双向无缓存扩散模型设计，需要在全轨迹前 20% 的所有步中强制运行无缓存的稠密精确注意力并在全局捕捉掩码；MAGE 针对支持精确 KV 缓存的块扩散模型，仅在每个生成块内部的首步运行精确注意力（仅占 <span class="arithmatex">\(1/T \approx 3\%\)</span>），既大幅降低了稠密开销，又能随着每个新块的推进动态更新关键上下文索引。</li>
+</ul>
+<h2 id="_13">评分<a class="headerlink" href="#_13" title="Permanent link">&para;</a></h2>
+<ul>
+<li>新颖性: ⭐⭐⭐⭐⭐ [首次揭示块扩散模型的全掩码 Query 锚定特性，立意深刻且五级理论验证完备]</li>
+<li>实验充分度: ⭐⭐⭐⭐⭐ [跨三大开源主流模型，涵盖 LongBench 全任务、NIAH 及硬件级细粒度延迟剖析]</li>
+<li>写作质量: ⭐⭐⭐⭐⭐ [逻辑层层递进，硬件解耦设计与理论图景高度契合，数据自洽严密]</li>
+<li>价值: ⭐⭐⭐⭐⭐ [为长上下文块扩散生成提供了近乎无损且加速达 6.82 倍的免微调即插即用加速方案]</li>
+</ul>
+<!-- RELATED:START -->
+
+<div class="related-papers">
+<h2 id="_14">相关论文<a class="headerlink" href="#_14" title="Permanent link">&para;</a></h2>
+<ul>
+<li><a href="../../../ACL2025/llm_nlp/selfelicit_evidence_highlighting/">[ACL 2025] SelfElicit: Your Language Model Secretly Knows Where is the Relevant Evidence</a></li>
+<li><a href="../../../ACL2025/llm_nlp/bipro_zero-shot_chinese_poem_generation_via_block_inverse_prompting_constrained_/">[ACL 2025] BIPro: Zero-shot Chinese Poem Generation via Block Inverse Prompting Constrained Generation Framework</a></li>
+<li><a href="../continuous_diffusion_scales_competitively_with_discrete_diffusion_for_language/">[NeurIPS 2026] Continuous Diffusion Scales Competitively with Discrete Diffusion for Language</a></li>
+<li><a href="../diffusion_state_policy_optimization_for_masked_diffusion_language_models/">[NeurIPS 2026] Diffusion-State Policy Optimization for Masked Diffusion Language Models</a></li>
+<li><a href="../training_optimal_large_diffusion_language_models/">[NeurIPS 2026] Training Optimal Large Diffusion Language Models</a></li>
+</ul>
+</div>
+<!-- RELATED:END -->
+
+
+
+
+
+
+
+  
+  
+
+
+
+
+
+
+                
+
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  回到页面顶部
+</button>
+        
+      </main>
+      
+        
+<footer class="md-footer" data-nosnippet>
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      
+<div class="md-copyright personal-attribution">
+  
+  <div class="personal-attribution__original">✨本站笔记由 AI 辅助生成，仅供学术参考，如有错误欢迎指正</div>
+  
+  <div class="personal-attribution__row">
+    <span class="personal-attribution__label">内容来源</span>
+    <span>基于 <a href="https://github.com/zhaoyang97/Paper-Notes">Paper-Notes · zhaoyang97</a></span>
+    <span class="personal-attribution__divider" aria-hidden="true">·</span>
+    <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/">CC BY-NC-SA 4.0</a>
+    <span class="personal-attribution__divider" aria-hidden="true">·</span>
+    <a href="../../../MyNotes/about/">版权与来源说明</a>
+  </div>
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+      <div class="md-progress" data-md-component="progress" role="progressbar"></div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "../../..", "features": ["navigation.instant", "navigation.instant.progress", "navigation.tabs", "navigation.sections", "navigation.indexes", "navigation.top", "navigation.prune", "content.code.copy", "toc.follow"], "search": "../../../assets/javascripts/workers/search.2c215733.min.js", "tags": null, "translations": {"clipboard.copied": "\u5df2\u590d\u5236", "clipboard.copy": "\u590d\u5236", "search.result.more.one": "\u5728\u8be5\u9875\u4e0a\u8fd8\u6709 1 \u4e2a\u7b26\u5408\u6761\u4ef6\u7684\u7ed3\u679c", "search.result.more.other": "\u5728\u8be5\u9875\u4e0a\u8fd8\u6709 # \u4e2a\u7b26\u5408\u6761\u4ef6\u7684\u7ed3\u679c", "search.result.none": "\u6ca1\u6709\u627e\u5230\u7b26\u5408\u6761\u4ef6\u7684\u7ed3\u679c", "search.result.one": "\u627e\u5230 1 \u4e2a\u7b26\u5408\u6761\u4ef6\u7684\u7ed3\u679c", "search.result.other": "# \u4e2a\u7b26\u5408\u6761\u4ef6\u7684\u7ed3\u679c", "search.result.placeholder": "\u952e\u5165\u4ee5\u5f00\u59cb\u641c\u7d22", "search.result.term.missing": "\u7f3a\u5c11", "select.version": "\u9009\u62e9\u5f53\u524d\u7248\u672c"}, "version": null}</script>
+    
+    
+
+      <script src="../../../assets/javascripts/bundle.d7400e89.min.js"></script>
+      
+        <script src="../../../javascripts/title-link.js"></script>
+      
+        <script src="../../../javascripts/mathjax.js"></script>
+      
+        <script src="https://unpkg.com/mathjax@3.2.2/es5/tex-mml-chtml.js"></script>
+      
+        <script src="../../../javascripts/search-page.js"></script>
+      
+    
+
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/mathjax/3.2.2/es5/tex-mml-chtml.min.js"></script>
+
+
+  </body>
+</html>

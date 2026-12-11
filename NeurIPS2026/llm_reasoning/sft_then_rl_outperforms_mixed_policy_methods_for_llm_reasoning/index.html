@@ -1,0 +1,2651 @@
+
+<!doctype html>
+<html lang="zh" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="[NeurIPS 2026][Reasoning][强化学习] 揭示了近年多篇 LLM 推理混合策略优化论文因底层分布式训练框架（DeepSpeed 优化器 CPU 卸载与 OpenRLHF 损失聚合）的隐式 Bug 导致 SFT 基线大幅虚低，证明经正确修复后的经典两阶段 SFT-then-RL 在数学推理任务上全面碾压所有现有混合策略方法，且仅需 50 步 RL 即可实现更高性能与更少算力消耗。">
+      
+      
+      
+        <link rel="canonical" href="https://flyme45.github.io/Paper-Notes/NeurIPS2026/llm_reasoning/sft_then_rl_outperforms_mixed_policy_methods_for_llm_reasoning/">
+      
+      
+      
+      
+        
+      
+      
+      <link rel="icon" href="../../../assets/favicon.svg">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.7.7">
+    
+    
+
+  <title>[论文解读] SFT-then-RL Outperforms Mixed-Policy Methods for LLM Reasoning</title>
+
+    
+      <link rel="stylesheet" href="../../../assets/stylesheets/main.ec1eaa64.min.css">
+      
+        
+        <link rel="stylesheet" href="../../../assets/stylesheets/palette.ab4e12ef.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+    
+    
+      <link rel="stylesheet" href="../../../stylesheets/personal-attribution.css">
+    
+      <link rel="stylesheet" href="../../../stylesheets/extra.css">
+    
+    <script>__md_scope=new URL("../../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+
+<meta name="msvalidate.01" content="114D58B390D11BE882DB17E9BF9BF2F2" />
+
+
+
+
+<script data-site-url="https://flyme45.github.io/Paper-Notes/"
+        data-analytics-token="addbd9c7107a490092d47711a630688f">
+(function() {
+  var analyticsConfig = document.currentScript.dataset;
+  var canonicalHost = new URL(analyticsConfig.siteUrl).hostname;
+  if (window.location.hostname !== canonicalHost) return;
+
+  var beacon = document.createElement('script');
+  beacon.src = 'https://static.cloudflareinsights.com/beacon.min.js';
+  beacon.dataset.cfBeacon = JSON.stringify({
+    token: analyticsConfig.analyticsToken
+  });
+  document.head.appendChild(beacon);
+})();
+</script>
+
+
+
+<meta name="robots" content="index,follow,max-snippet:180,max-image-preview:large" />
+<meta name="googlebot" content="index,follow,max-snippet:180,max-image-preview:large" />
+
+
+<script>
+(function() {
+  function markChromeNoSnippet() {
+    var selectors = [
+      '.md-header', '.md-tabs', '.md-sidebar', '.md-search',
+      '.md-footer', '.md-source', '.md-top'
+    ];
+    selectors.forEach(function(selector) {
+      document.querySelectorAll(selector).forEach(function(node) {
+        node.setAttribute('data-nosnippet', '');
+      });
+    });
+  }
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', markChromeNoSnippet);
+  } else {
+    markChromeNoSnippet();
+  }
+})();
+</script>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<meta name="keywords" content="NeurIPS 2026, Reasoning, 强化学习, 监督微调, 数学推理, 混合策略优化, 基准缺陷纠偏" />
+
+
+<meta property="article:tag" content="NeurIPS 2026" />
+
+<meta property="article:tag" content="Reasoning" />
+
+<meta property="article:tag" content="强化学习" />
+
+<meta property="article:tag" content="监督微调" />
+
+<meta property="article:tag" content="数学推理" />
+
+<meta property="article:tag" content="混合策略优化" />
+
+<meta property="article:tag" content="基准缺陷纠偏" />
+
+
+
+
+<!-- OpenGraph & Twitter Card -->
+<meta property="og:site_name" content="📚 AI Paper Notes" />
+<meta property="og:type" content="article" />
+<meta property="og:url" content="https://flyme45.github.io/Paper-Notes/NeurIPS2026/llm_reasoning/sft_then_rl_outperforms_mixed_policy_methods_for_llm_reasoning/" />
+<meta property="og:title" content="[论文解读] SFT-then-RL Outperforms Mixed-Policy Methods for LLM Reasoning" />
+<meta property="og:description" content="[NeurIPS 2026][Reasoning][强化学习] 揭示了近年多篇 LLM 推理混合策略优化论文因底层分布式训练框架（DeepSpeed 优化器 CPU 卸载与 OpenRLHF 损失聚合）的隐式 Bug 导致 SFT 基线大幅虚低，证明经正确修复后的经典两阶段 SFT-then-RL 在数学推理任务上全面碾压所有现有混合策略方法，且仅需 50 步 RL 即可实现更高性能与更少算力消耗。" />
+<meta name="twitter:card" content="summary" />
+<meta name="twitter:title" content="[论文解读] SFT-then-RL Outperforms Mixed-Policy Methods for LLM Reasoning" />
+<meta name="twitter:description" content="[NeurIPS 2026][Reasoning][强化学习] 揭示了近年多篇 LLM 推理混合策略优化论文因底层分布式训练框架（DeepSpeed 优化器 CPU 卸载与 OpenRLHF 损失聚合）的隐式 Bug 导致 SFT 基线大幅虚低，证明经正确修复后的经典两阶段 SFT-then-RL 在数学推理任务上全面碾压所有现有混合策略方法，且仅需 50 步 RL 即可实现更高性能与更少算力消耗。" />
+
+
+<!-- JSON-LD: Organization (site-wide entity; referenced by @id elsewhere) -->
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "Organization",
+  "@id": "https://papernotes.org/#organization",
+  "name": "AI Paper Notes",
+  "alternateName": "论文笔记",
+  "url": "https://papernotes.org/",
+  "sameAs": [
+    "https://github.com/zhaoyang97/Paper-Notes",
+    "https://en.papernotes.org/"
+  ]
+}
+</script>
+
+<!-- JSON-LD: ScholarlyArticle (paper page) -->
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "ScholarlyArticle",
+  "name": "[\u8bba\u6587\u89e3\u8bfb] SFT-then-RL Outperforms Mixed-Policy Methods for LLM Reasoning",
+  "headline": "[\u8bba\u6587\u89e3\u8bfb] SFT-then-RL Outperforms Mixed-Policy Methods for LLM Reasoning",
+  "description": "[NeurIPS 2026][Reasoning][\u5f3a\u5316\u5b66\u4e60] \u63ed\u793a\u4e86\u8fd1\u5e74\u591a\u7bc7 LLM \u63a8\u7406\u6df7\u5408\u7b56\u7565\u4f18\u5316\u8bba\u6587\u56e0\u5e95\u5c42\u5206\u5e03\u5f0f\u8bad\u7ec3\u6846\u67b6\uff08DeepSpeed \u4f18\u5316\u5668 CPU \u5378\u8f7d\u4e0e OpenRLHF \u635f\u5931\u805a\u5408\uff09\u7684\u9690\u5f0f Bug \u5bfc\u81f4 SFT \u57fa\u7ebf\u5927\u5e45\u865a\u4f4e\uff0c\u8bc1\u660e\u7ecf\u6b63\u786e\u4fee\u590d\u540e\u7684\u7ecf\u5178\u4e24\u9636\u6bb5 SFT-then-RL \u5728\u6570\u5b66\u63a8\u7406\u4efb\u52a1\u4e0a\u5168\u9762\u78be\u538b\u6240\u6709\u73b0\u6709\u6df7\u5408\u7b56\u7565\u65b9\u6cd5\uff0c\u4e14\u4ec5\u9700 50 \u6b65 RL \u5373\u53ef\u5b9e\u73b0\u66f4\u9ad8\u6027\u80fd\u4e0e\u66f4\u5c11\u7b97\u529b\u6d88\u8017\u3002",
+  "url": "https://flyme45.github.io/Paper-Notes/NeurIPS2026/llm_reasoning/sft_then_rl_outperforms_mixed_policy_methods_for_llm_reasoning/",
+  "mainEntityOfPage": "https://flyme45.github.io/Paper-Notes/NeurIPS2026/llm_reasoning/sft_then_rl_outperforms_mixed_policy_methods_for_llm_reasoning/",
+  "inLanguage": "zh-CN",
+  "isAccessibleForFree": true,
+  "learningResourceType": "AI paper note",
+  "genre": "论文解读",
+  
+  "keywords": "NeurIPS 2026, Reasoning, \u5f3a\u5316\u5b66\u4e60, \u76d1\u7763\u5fae\u8c03, \u6570\u5b66\u63a8\u7406, \u6df7\u5408\u7b56\u7565\u4f18\u5316, \u57fa\u51c6\u7f3a\u9677\u7ea0\u504f",
+  "about": [
+    { "@type": "Thing", "name": "NeurIPS 2026" },
+    { "@type": "Thing", "name": "Reasoning" },
+    { "@type": "Thing", "name": "\u5f3a\u5316\u5b66\u4e60" },
+    { "@type": "Thing", "name": "\u76d1\u7763\u5fae\u8c03" },
+    { "@type": "Thing", "name": "\u6570\u5b66\u63a8\u7406" },
+    { "@type": "Thing", "name": "\u6df7\u5408\u7b56\u7565\u4f18\u5316" },
+    { "@type": "Thing", "name": "\u57fa\u51c6\u7f3a\u9677\u7ea0\u504f" }
+  ],
+  
+  "datePublished": "2026-12-12",
+  "dateModified": "2026-12-12",
+  "author": { "@id": "https://papernotes.org/#organization" },
+  "publisher": { "@id": "https://papernotes.org/#organization" }
+}
+</script>
+
+
+<!-- JSON-LD: BreadcrumbList -->
+
+
+
+
+
+
+
+
+
+
+
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "BreadcrumbList",
+  "itemListElement": [
+    {
+      "@type": "ListItem",
+      "position": 1,
+      "name": "AI Paper Notes",
+      "item": "https://flyme45.github.io/Paper-Notes/"
+    },
+    {
+      "@type": "ListItem",
+      "position": 2,
+      "name": "[\u8bba\u6587\u89e3\u8bfb] SFT-then-RL Outperforms Mixed-Policy Methods for LLM Reasoning",
+      "item": "https://flyme45.github.io/Paper-Notes/NeurIPS2026/llm_reasoning/sft_then_rl_outperforms_mixed_policy_methods_for_llm_reasoning/"
+    }
+  ]
+}
+</script>
+
+
+
+<script>
+(function() {
+  "use strict";
+  var entities = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", "#39": "'" };
+
+  // The index stores HTML-escaped titles; readers usually paste plain text.
+  function titleKey(value) {
+    return value.replace(/&(amp|lt|gt|quot|apos|#39);/g, function(_, entity) {
+      return entities[entity];
+    }).normalize("NFKC").toLowerCase()
+      .replace(/^\s*\[(?:论文解读|paper note)\]\s*/, "")
+      .replace(/[\u00ad\u200b-\u200d\ufeff]/g, "")
+      .replace(/[\p{P}\s]+/gu, " ").trim();
+  }
+
+  var distinctionKeys = new Set([
+    "oral", "spotlight", "highlight", "sac-highlight", "best-paper",
+    "best-student-paper", "best-paper-runner-up", "best-social-impact-paper",
+    "best-resource-paper", "best-theme-paper", "honorable-mention", "outstanding-paper"
+  ]);
+
+  function distinctionKey(query) {
+    var key = titleKey(query).replace(/ /g, "-");
+    if (key === "honourable-mention") key = "honorable-mention";
+    return distinctionKeys.has(key) ? key : "";
+  }
+
+  window.__pnSearchTitle = { key: titleKey, distinction: distinctionKey };
+})();
+</script>
+
+<script>
+(function() {
+  // ── Bilingual query expansion mapping (中↔英) ──
+  var P = [
+    "上下文学习|in-context learning","持续学习|continual learning","课程学习|curriculum learning",
+    "小样本学习|few-shot learning","零样本|zero-shot","元学习|meta-learning",
+    "模仿学习|imitation learning","主动学习|active learning","自监督学习|self-supervised learning",
+    "多任务学习|multi-task learning","迁移学习|transfer learning","强化学习|reinforcement learning",
+    "对比学习|contrastive learning","知识蒸馏|knowledge distillation","联邦学习|federated learning",
+    "微调|fine-tuning","预训练|pre-training","指令微调|instruction tuning",
+    "合成数据|synthetic data","数据增强|data augmentation",
+    "推理|reasoning","空间推理|spatial reasoning","视觉推理|visual reasoning",
+    "幻觉|hallucination","越狱攻击|jailbreak","对齐|alignment","奖励模型|reward model",
+    "偏好优化|preference optimization","推测解码|speculative decoding","长上下文|long context",
+    "知识编辑|knowledge editing","知识图谱|knowledge graph","代码生成|code generation",
+    "多智能体|multi-agent","具身智能|embodied ai","视觉定位|visual grounding",
+    "文生图|text-to-image","视频生成|video generation","新视角合成|novel view synthesis",
+    "运动生成|motion generation","鲁棒性|robustness","对抗攻击|adversarial attack",
+    "差分隐私|differential privacy","可解释性|interpretability","泛化|generalization",
+    "不确定性|uncertainty","异常检测|anomaly detection","因果推理|causal inference",
+    "基础模型|foundation model","世界模型|world model","扩散模型|diffusion model",
+    "目标检测|object detection","语义分割|semantic segmentation","实例分割|instance segmentation",
+    "图像分割|image segmentation","点云|point cloud","深度估计|depth estimation",
+    "光流|optical flow","姿态估计|pose estimation","图像复原|image restoration",
+    "图像生成|image generation","图像编辑|image editing","超分辨率|super-resolution",
+    "视频理解|video understanding","动作识别|action recognition","视觉问答|visual question answering",
+    "文生视频|text-to-video","语音识别|speech recognition","自动驾驶|autonomous driving",
+    "遥感|remote sensing","医学影像|medical imaging","模型压缩|model compression",
+    "量化|quantization","多模态|multi-modal","跨模态|cross-modal",
+    "图神经网络|graph neural network","注意力机制|attention mechanism",
+    "域适应|domain adaptation","领域泛化|domain generalization","分布外|out-of-distribution",
+    "开放词汇|open-vocabulary","人脸识别|face recognition","机器翻译|machine translation",
+    "情感分析|sentiment analysis","文档理解|document understanding","问答|question answering",
+    "轨迹预测|trajectory prediction","图像修复|image inpainting","去噪|denoising",
+    "模型剪枝|model pruning","参数高效微调|parameter-efficient fine-tuning",
+    "灾难性遗忘|catastrophic forgetting","3D目标检测|3d object detection",
+  ];
+  var M = {};
+  P.forEach(function(p) { var s = p.split('|'); M[s[0]] = s[1]; M[s[1]] = s[0]; });
+
+  function expand(q) {
+    var ql = q.toLowerCase().trim();
+    if (M[ql]) return q + ' ' + M[ql];
+    var extra = [], seen = {};
+    for (var t in M) {
+      if (ql.indexOf(t) !== -1 && !seen[M[t]]) { seen[M[t]] = true; extra.push(M[t]); }
+    }
+    return extra.length ? q + ' ' + extra.join(' ') : q;
+  }
+  window.__pnExpand = expand;
+})();
+</script>
+
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="custom" data-md-color-accent="deep-purple">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#sft-then-rl-outperforms-mixed-policy-methods-for-llm-reasoning" class="md-skip">
+          跳转至
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      
+
+
+<header class="md-header" data-md-component="header" data-nosnippet>
+  <nav class="md-header__inner md-grid" aria-label="页眉">
+    <a href="../../.." title="📚 AI Paper Notes" class="md-header__button md-logo" aria-label="📚 AI Paper Notes" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 21.5c-1.35-.85-3.8-1.5-5.5-1.5-1.65 0-3.35.3-4.75 1.05-.1.05-.15.05-.25.05-.25 0-.5-.25-.5-.5V6c.6-.45 1.25-.75 2-1 1.11-.35 2.33-.5 3.5-.5 1.95 0 4.05.4 5.5 1.5 1.45-1.1 3.55-1.5 5.5-1.5 1.17 0 2.39.15 3.5.5.75.25 1.4.55 2 1v14.6c0 .25-.25.5-.5.5-.1 0-.15 0-.25-.05-1.4-.75-3.1-1.05-4.75-1.05-1.7 0-4.15.65-5.5 1.5M12 8v11.5c1.35-.85 3.8-1.5 5.5-1.5 1.2 0 2.4.15 3.5.5V7c-1.1-.35-2.3-.5-3.5-.5-1.7 0-4.15.65-5.5 1.5m1 3.5c1.11-.68 2.6-1 4.5-1 .91 0 1.76.09 2.5.28V9.23c-.87-.15-1.71-.23-2.5-.23q-2.655 0-4.5.84zm4.5.17c-1.71 0-3.21.26-4.5.79v1.69c1.11-.65 2.6-.99 4.5-.99 1.04 0 1.88.08 2.5.24v-1.5c-.87-.16-1.71-.23-2.5-.23m2.5 2.9c-.87-.16-1.71-.24-2.5-.24-1.83 0-3.33.27-4.5.8v1.69c1.11-.66 2.6-.99 4.5-.99 1.04 0 1.88.08 2.5.24z"/></svg>
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            📚 AI Paper Notes
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              [论文解读] SFT-then-RL Outperforms Mixed-Policy Methods for LLM Reasoning
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: light)" data-md-color-scheme="default" data-md-color-primary="custom" data-md-color-accent="deep-purple"  aria-label="切换暗色模式"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="切换暗色模式" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 7a5 5 0 0 1 5 5 5 5 0 0 1-5 5 5 5 0 0 1-5-5 5 5 0 0 1 5-5m0 2a3 3 0 0 0-3 3 3 3 0 0 0 3 3 3 3 0 0 0 3-3 3 3 0 0 0-3-3m0-7 2.39 3.42C13.65 5.15 12.84 5 12 5s-1.65.15-2.39.42zM3.34 7l4.16-.35A7.2 7.2 0 0 0 5.94 8.5c-.44.74-.69 1.5-.83 2.29zm.02 10 1.76-3.77a7.131 7.131 0 0 0 2.38 4.14zM20.65 7l-1.77 3.79a7.02 7.02 0 0 0-2.38-4.15zm-.01 10-4.14.36c.59-.51 1.12-1.14 1.54-1.86.42-.73.69-1.5.83-2.29zM12 22l-2.41-3.44c.74.27 1.55.44 2.41.44.82 0 1.63-.17 2.37-.44z"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: dark)" data-md-color-scheme="slate" data-md-color-primary="indigo" data-md-color-accent="deep-purple"  aria-label="切换亮色模式"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="切换亮色模式" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="m17.75 4.09-2.53 1.94.91 3.06-2.63-1.81-2.63 1.81.91-3.06-2.53-1.94L12.44 4l1.06-3 1.06 3zm3.5 6.91-1.64 1.25.59 1.98-1.7-1.17-1.7 1.17.59-1.98L15.75 11l2.06-.05L18.5 9l.69 1.95zm-2.28 4.95c.83-.08 1.72 1.1 1.19 1.85-.32.45-.66.87-1.08 1.27C15.17 23 8.84 23 4.94 19.07c-3.91-3.9-3.91-10.24 0-14.14.4-.4.82-.76 1.27-1.08.75-.53 1.93.36 1.85 1.19-.27 2.86.69 5.83 2.89 8.02a9.96 9.96 0 0 0 8.02 2.89m-1.64 2.02a12.08 12.08 0 0 1-7.8-3.47c-2.17-2.19-3.33-5-3.49-7.82-2.81 3.14-2.7 7.96.31 10.98 3.02 3.01 7.84 3.12 10.98.31"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    <a class="md-header__button md-icon pn-header-search" href="../../../search/" aria-label="搜论文" title="搜论文 (按 / 快捷搜索)">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+      <span class="pn-header-search__label">搜论文</span>
+      <kbd class="pn-header-search__kbd" aria-hidden="true">/</kbd>
+    </a>
+    
+      <div class="md-header__source">
+        <a href="https://github.com/zhaoyang97/Paper-Notes" title="前往仓库" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    Star on GitHub
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+            
+
+<nav class="md-tabs" aria-label="标签" data-md-component="tabs" data-nosnippet>
+  <div class="md-grid">
+    <ul class="md-tabs__list">
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../EMNLP2026/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  📄 EMNLP2026
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../../.." class="md-tabs__link">
+        
+  
+  
+    
+  
+  🏠 首页
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../AAAI2027/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  🤖 AAAI2027
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../CVPR2026/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  📷 CVPR2026
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../ICLR2026/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  🔬 ICLR2026
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../ECCV2026/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  🎞️ ECCV2026
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../ACL2026/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  💬 ACL2026
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../ICML2026/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  🧪 ICML2026
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../AAAI2026/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  🤖 AAAI2026
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../NeurIPS2025/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  🧠 NeurIPS2025
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../ICCV2025/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  📹 ICCV2025
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../ICML2025/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  🧪 ICML2025
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../ACL2025/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  💬 ACL2025
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../CVPR2025/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  📷 CVPR2025
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../ECCV2024/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  🎞️ ECCV2024
+
+        </a>
+      </li>
+    
+  
+
+      
+    </ul>
+  </div>
+</nav>
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+  
+    
+    
+    <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" data-nosnippet >
+      <div class="md-sidebar__scrollwrap">
+        <div class="md-sidebar__inner">
+          
+
+
+  
+
+
+<nav class="md-nav md-nav--primary md-nav--lifted" aria-label="导航栏" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="../../.." title="📚 AI Paper Notes" class="md-nav__button md-logo" aria-label="📚 AI Paper Notes" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 21.5c-1.35-.85-3.8-1.5-5.5-1.5-1.65 0-3.35.3-4.75 1.05-.1.05-.15.05-.25.05-.25 0-.5-.25-.5-.5V6c.6-.45 1.25-.75 2-1 1.11-.35 2.33-.5 3.5-.5 1.95 0 4.05.4 5.5 1.5 1.45-1.1 3.55-1.5 5.5-1.5 1.17 0 2.39.15 3.5.5.75.25 1.4.55 2 1v14.6c0 .25-.25.5-.5.5-.1 0-.15 0-.25-.05-1.4-.75-3.1-1.05-4.75-1.05-1.7 0-4.15.65-5.5 1.5M12 8v11.5c1.35-.85 3.8-1.5 5.5-1.5 1.2 0 2.4.15 3.5.5V7c-1.1-.35-2.3-.5-3.5-.5-1.7 0-4.15.65-5.5 1.5m1 3.5c1.11-.68 2.6-1 4.5-1 .91 0 1.76.09 2.5.28V9.23c-.87-.15-1.71-.23-2.5-.23q-2.655 0-4.5.84zm4.5.17c-1.71 0-3.21.26-4.5.79v1.69c1.11-.65 2.6-.99 4.5-.99 1.04 0 1.88.08 2.5.24v-1.5c-.87-.16-1.71-.23-2.5-.23m2.5 2.9c-.87-.16-1.71-.24-2.5-.24-1.83 0-3.33.27-4.5.8v1.69c1.11-.66 2.6-.99 4.5-.99 1.04 0 1.88.08 2.5.24z"/></svg>
+
+    </a>
+    📚 AI Paper Notes
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/zhaoyang97/Paper-Notes" title="前往仓库" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    Star on GitHub
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../EMNLP2026/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    📄 EMNLP2026
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../.." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    🏠 首页
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../AAAI2027/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    🤖 AAAI2027
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../CVPR2026/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    📷 CVPR2026
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../ICLR2026/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    🔬 ICLR2026
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../ECCV2026/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    🎞️ ECCV2026
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../ACL2026/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    💬 ACL2026
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../ICML2026/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    🧪 ICML2026
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../AAAI2026/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    🤖 AAAI2026
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../NeurIPS2025/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    🧠 NeurIPS2025
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../ICCV2025/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    📹 ICCV2025
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../ICML2025/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    🧪 ICML2025
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../ACL2025/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    💬 ACL2025
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../CVPR2025/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    📷 CVPR2025
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../ECCV2024/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    🎞️ ECCV2024
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+        </div>
+      </div>
+    </div>
+  
+  
+    
+    
+    <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" data-nosnippet >
+      <div class="md-sidebar__scrollwrap">
+        <div class="md-sidebar__inner">
+          
+
+<nav class="md-nav md-nav--secondary" aria-label="目录">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      目录
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#_1" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        一句话总结
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_2" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        研究背景与动机
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_3" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        方法详解
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_7" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        实验关键数据
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_11" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        亮点与洞察
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_12" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        局限与展望
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_13" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        相关工作与启发
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_14" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        评分
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_15" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        相关论文
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+        </div>
+      </div>
+    </div>
+  
+
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+
+  
+  
+  
+  
+<aside class="paper-seo-summary" aria-label="论文摘要">
+  <p class="paper-seo-summary__desc">[NeurIPS 2026][Reasoning][强化学习] 揭示了近年多篇 LLM 推理混合策略优化论文因底层分布式训练框架（DeepSpeed 优化器 CPU 卸载与 OpenRLHF 损失聚合）的隐式 Bug 导致 SFT 基线大幅虚低，证明经正确修复后的经典两阶段 SFT-then-RL 在数学推理任务上全面碾压所有现有混合策略方法，且仅需 50 步 RL 即可实现更高性能与更少算力消耗。</p>
+  
+  <p class="paper-seo-summary__tags">标签：NeurIPS 2026 · Reasoning · 强化学习 · 监督微调 · 数学推理 · 混合策略优化 · 基准缺陷纠偏</p>
+  
+</aside>
+  
+
+
+                  
+
+  <nav class="md-tags" >
+    
+      
+      
+      
+      
+        <span class="md-tag">NeurIPS 2026</span>
+      
+    
+      
+      
+      
+      
+        <span class="md-tag">Reasoning</span>
+      
+    
+      
+      
+      
+      
+        <span class="md-tag">强化学习</span>
+      
+    
+      
+      
+      
+      
+        <span class="md-tag">监督微调</span>
+      
+    
+      
+      
+      
+      
+        <span class="md-tag">数学推理</span>
+      
+    
+      
+      
+      
+      
+        <span class="md-tag">混合策略优化</span>
+      
+    
+      
+      
+      
+      
+        <span class="md-tag">基准缺陷纠偏</span>
+      
+    
+  </nav>
+
+
+  
+  
+
+
+<h1 id="sft-then-rl-outperforms-mixed-policy-methods-for-llm-reasoning">SFT-then-RL Outperforms Mixed-Policy Methods for LLM Reasoning<a class="headerlink" href="#sft-then-rl-outperforms-mixed-policy-methods-for-llm-reasoning" title="Permanent link">&para;</a></h1>
+<p><strong>会议</strong>: NeurIPS 2026<br />
+<strong>arXiv</strong>: <a href="https://arxiv.org/abs/2604.23747">2604.23747</a><br />
+<strong>OpenReview</strong>: <a href="https://openreview.net/forum?id=pWkCETOQnA">https://openreview.net/forum?id=pWkCETOQnA</a><br />
+<strong>代码</strong>: <a href="https://github.com/alek6kun/sft_then_rl">https://github.com/alek6kun/sft_then_rl</a><br />
+<strong>领域</strong>: LLM 推理<br />
+<strong>关键词</strong>: 强化学习, 监督微调, 数学推理, 混合策略优化, 基准缺陷纠偏</p>
+<h2 id="_1">一句话总结<a class="headerlink" href="#_1" title="Permanent link">&para;</a></h2>
+<p>揭示了近年多篇 LLM 推理混合策略优化论文因底层分布式训练框架（DeepSpeed 优化器 CPU 卸载与 OpenRLHF 损失聚合）的隐式 Bug 导致 SFT 基线大幅虚低，证明经正确修复后的经典两阶段 SFT-then-RL 在数学推理任务上全面碾压所有现有混合策略方法，且仅需 50 步 RL 即可实现更高性能与更少算力消耗。</p>
+<h2 id="_2">研究背景与动机<a class="headerlink" href="#_2" title="Permanent link">&para;</a></h2>
+<p>在大语言模型复杂数学与科学推理的后训练中，自 OpenAI o1 以及 DeepSeek-R1 开创以来，先利用高质量专家思维链进行监督微调（SFT）注入领域知识与输出格式，再通过可验证奖励强化学习（RLVR）引导探索更优推理策略的两阶段「SFT-then-RL」流水线，已成为业界公认的标准范式。然而，学术界近期涌现出大量探索「混合策略优化」（Mixed-Policy Optimization）的方法，如 LUFFY、ReLIFT、SRFT、Prefix-RFT 以及 HPT 等。这些方法普遍认为两阶段模式存在固有割裂：在极困难问题上纯 On-Policy RL 面临极其稀疏的奖励信号，而单纯 SFT 又容易引发记忆过拟合而缺乏自主探索能力，因此主张将 SFT 演示与 RL 采样进行动态交织、混合加权或前缀引导，并在论文中宣称其效果显著超越了标准的 SFT 与 SFT-then-RL 基线。</p>
+<p>然而，这种对传统范式的颠覆建立在脆弱且存在系统性偏差的实验对比之上。通过深入追踪主流开源训练框架的底层实现，可以发现被广泛引用的基准实验普遍依赖了存在严重系统缺陷的 SFT 实现，尤其是 DeepSpeed ZeRO-2 在 CPU 卸载优化器模式下的梯度丢失缺陷，以及分布式数据并行环境下的非等权损失聚合 Bug。这两项隐式 Bug 导致此前文献中的 SFT 与 SFT-then-RL 基线性能被严重人为压缩，从而制造出混合策略显著优越的实验假象。</p>
+<p>面对这一系统性误区，本文旨在通过跨框架严格审计与端到端复现，正本清源地厘清 SFT 与 RL 的协同机制。<strong>核心 idea：彻底修复分布式训练框架中导致中间微批次梯度丢失与批次损失失真的底层缺陷，证明在公平准确的基线条件下，先通过 SFT 扎实构建高奖励探索先验、再通过 RL 进行策略锐化的经典 SFT-then-RL 范式，在推理性能、跨领域泛化性及训练能效上均全面超越各类复杂的混合策略方法。</strong></p>
+<h2 id="_3">方法详解<a class="headerlink" href="#_3" title="Permanent link">&para;</a></h2>
+<h3 id="_4">整体框架<a class="headerlink" href="#_4" title="Permanent link">&para;</a></h3>
+<p>本文深入剖析了制约 SFT 基线性能的两大开源框架隐式 Bug，提出严谨的代码级修复方案，并重构了公平、透明的 SFT-then-RL 评测基准。整个研究流程分为底层系统级缺陷定位与跨框架验证、标准两阶段后训练流水线重塑，以及与各代表性混合策略方法在计算效率与推理能力上的严格对齐。</p>
+<pre class="mermaid"><code>%%{init: {'flowchart': {'rankSpacing': 24, 'nodeSpacing': 28, 'padding': 6, 'wrappingWidth': 400}}}%%
+flowchart TD
+    A["输入数据：OpenR1-Math-46k 提示与 R1 专家解答"] --&gt; B["分布式训练底层缺陷修复&lt;br/&gt;修复 DeepSpeed 卸载与 OpenRLHF 损失聚合"]
+    B --&gt; C["阶段一：标准化 SFT 知识冷启动&lt;br/&gt;全量演示监督学习构建高成功率策略先验"]
+    C --&gt; D["阶段二：可验证奖励强化学习 RLVR&lt;br/&gt;GRPO 算法针对高奖励起点做策略锐化与去冗余"]
+    D --&gt; E["输出模型：高性能数学与逻辑推理模型"]</code></pre>
+<h3 id="_5">关键设计<a class="headerlink" href="#_5" title="Permanent link">&para;</a></h3>
+<p><strong>1. 梯度累积优化器通信缺陷修复：解决跨设备中间微批次梯度静默丢失</strong><br />
+在分布式 SFT 训练中，为在有限显存下微调 7B/8B 级长上下文推理模型，主流工作（如基于 OpenRLHF 或 Llama-Factory 的方案）通常采用 DeepSpeed ZeRO Stage 2 搭配 CPU-offloaded Adam 优化器。然而，DeepSpeed 源码（<code>deepspeed/runtime/zero/stage_1_and_2.py</code>，自 PR #6550 引入）中存在一个极其隐蔽的分支逻辑错误：负责将显卡梯度拷贝至内存的 <code>copy_gradients_to_cpu()</code> 函数被误置于仅当 <code>micro_step_id == 0</code>（即首个微批次）才触发的条件分支内部。这意味着在进行多步梯度累积时，后续微批次在 GPU 上计算的累积梯度根本没有同步给 CPU 端的优化器；当优化器执行更新时，实际上只使用了第一个微批次的梯度，中间所有微批次的梯度被完全静默丢弃。本文给出的修复方案是将梯度拷贝调用移出条件判断，确保每次微批次累积后均能正确更新 CPU 端的梯度缓冲区，使梯度范数与真实值完全对齐。</p>
+<p><strong>2. 分布式全局动态长度损失聚合校准：纠正变长推理文本的非等权平均失真</strong><br />
+在大语言模型推理微调中，不同样本的链式思考推导长度差异巨大。传统的预训练代码库通常采用 Packed Data 保证各 Rank 和各批次活跃 token 数一致，因此可以直接采用各设备/微批次局部均值的二次平均（mean of means）。但在推理微调场景下，padding 与 prompt token 被掩码去除，各 DP rank 和各个 mini-batch 包含的有效响应 token 数量 <span class="arithmatex">\(n_k\)</span> 差异显著。OpenRLHF 等框架直接对各个 rank 计算的局部平均损失进行 AllReduce 均值计算，实质上赋予了短文本序列过高的损失权重，扭曲了优化方向并引入了强烈的训练方差。本文的校准算法显式统计每个 DP 节点上的有效损失总和 <span class="arithmatex">\(S_k = \sum_{i} (-\ell_i \cdot m_i)\)</span> 与有效 token 数 <span class="arithmatex">\(n_k = \sum_{i} m_i\)</span>，通过全局求和 <span class="arithmatex">\(N = \text{AllReduce}(\sum n_k)\)</span> 得到全局真实活跃 token 总量，并将各节点的反向传播损失标准化为：
+$<span class="arithmatex">\(\mathcal{L}_k = \dfrac{S_k}{N} \times D\)</span>$
+其中 <span class="arithmatex">\(D\)</span> 为分布式数据并行大小。该项修正彻底消除了梯度聚合偏差，显著稳定了 SFT 训练曲线。</p>
+<p><strong>3. SFT-then-RL 解耦与轻量化强化学习：充分释放高密度奖励的收敛潜力</strong><br />
+混合策略优化的核心前提假设是：在训练初期，模型无法自主生成正确推理链，因而 RL 信号极其稀疏，需要实时插入或混合 SFT 信号辅助。然而本文证实，这一假设仅在 SFT 阶段因系统缺陷而欠拟合时才成立。经过正确修复后，仅经 SFT 的模型在数学基准上的平均解题能力便已超过多数混合策略方法；进入第二阶段强化学习时，初始训练奖励即高达 80%（Qwen）或 60%（Llama），处于高密度奖励区间。在此条件下，RL 的职能不再是盲目探索，而是对已有策略空间进行「策略锐化」（policy sharpening）并剪除冗余的表述长度（思维链长度从初始约 5k tokens 自行收敛至 3.7k tokens）。进一步实验表明，仅需将学习率调高至 <span class="arithmatex">\(5 \times 10^{-6}\)</span> 并运行 50 步截断式 RL，即可释放出超过 500 步 RL 的 95% 以上性能增益，以极少计算代价大幅反超所有混合策略方法。</p>
+<h3 id="_6">损失函数 / 训练策略<a class="headerlink" href="#_6" title="Permanent link">&para;</a></h3>
+<ol>
+<li><strong>SFT 阶段</strong>：基于 OpenR1-Math-46k-8192 数据集进行 3 个 epoch 的全量微调，Batch size 为 64，采用 AdamW 优化器（<span class="arithmatex">\(\beta_1=0.9, \beta_2=0.999\)</span>，权重衰减 0.01），最大学习率设为 <span class="arithmatex">\(5 \times 10^{-5}\)</span>，搭配 Cosine 衰减调度（10% warmup，最小学习率比例 0.1）。</li>
+<li><strong>RL 阶段</strong>：采用改进版 GRPO 算法，去除 KL 惩罚项、长度归一化与标准误归一化，使用不对称梯度截断（<span class="arithmatex">\(\epsilon_{\text{low}}=0.2, \epsilon_{\text{high}}=0.28\)</span>）与 token-level 损失计算。每个 prompt 采样 8 个 rollout，rollout batch size 为 128，mini-batch size 为 64，采样温度设为 1.0。完整训练为 500 步（学习率 <span class="arithmatex">\(1 \times 10^{-6}\)</span>），快速截断训练设为 50 步（学习率 <span class="arithmatex">\(5 \times 10^{-6}\)</span>）。</li>
+</ol>
+<h2 id="_7">实验关键数据<a class="headerlink" href="#_7" title="Permanent link">&para;</a></h2>
+<h3 id="_8">主实验<a class="headerlink" href="#_8" title="Permanent link">&para;</a></h3>
+<p>在 Qwen2.5-Math-7B 与 Llama-3.1-8B 上，将修复后的 SFT-then-RL 与五个主流混合策略方法（LUFFY、ReLIFT、SRFT、Prefix-RFT、HPT）进行端到端对比评测。评估涵盖 6 个分布内数学基准（AIME24、AIME25、AMC、MATH-500、Minerva、OlympiadBench）以及 3 个域外泛化基准（ARC-Challenge、GPQA-Diamond、MMLU-Pro）。</p>
+<table>
+<thead>
+<tr>
+<th>模型与方法</th>
+<th>AIME 24</th>
+<th>AIME 25</th>
+<th>AMC</th>
+<th>MATH-500</th>
+<th>Minerva</th>
+<th>Olympiad</th>
+<th>域内平均 (ID Avg)</th>
+<th>域外平均 (OOD Avg)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Qwen2.5-Math-7B</strong></td>
+<td></td>
+<td></td>
+<td></td>
+<td></td>
+<td></td>
+<td></td>
+<td></td>
+<td></td>
+</tr>
+<tr>
+<td>LUFFY (复现)</td>
+<td>25.0</td>
+<td>16.9</td>
+<td>64.2</td>
+<td>85.2</td>
+<td>35.7</td>
+<td>50.8</td>
+<td>46.3</td>
+<td>58.0</td>
+</tr>
+<tr>
+<td>ReLIFT (复现)</td>
+<td>25.6</td>
+<td>21.0</td>
+<td>63.0</td>
+<td>86.2</td>
+<td>41.5</td>
+<td>55.6</td>
+<td>48.8</td>
+<td>56.2</td>
+</tr>
+<tr>
+<td>LUFFY (原论文报告)</td>
+<td>29.4</td>
+<td>23.1</td>
+<td>65.6</td>
+<td>87.6</td>
+<td>37.5</td>
+<td>57.2</td>
+<td>50.1</td>
+<td>57.8</td>
+</tr>
+<tr>
+<td>ReLIFT (原论文报告)</td>
+<td>28.3</td>
+<td>22.9</td>
+<td>65.1</td>
+<td>87.9</td>
+<td>–</td>
+<td>57.3</td>
+<td>–</td>
+<td>59.5</td>
+</tr>
+<tr>
+<td>SRFT (原论文报告)</td>
+<td>35.3</td>
+<td>21.6</td>
+<td>74.3</td>
+<td>89.8</td>
+<td>39.7</td>
+<td>58.3</td>
+<td>53.2</td>
+<td><strong>62.5</strong></td>
+</tr>
+<tr>
+<td>Prefix-RFT (原论文报告)</td>
+<td>31.8</td>
+<td>26.4</td>
+<td>68.2</td>
+<td>88.4</td>
+<td>40.3</td>
+<td>55.7</td>
+<td>51.8</td>
+<td>58.4</td>
+</tr>
+<tr>
+<td>HPT (原论文报告)</td>
+<td>33.0</td>
+<td>21.9</td>
+<td>69.4</td>
+<td>89.2</td>
+<td>46.0</td>
+<td>56.9</td>
+<td>52.7</td>
+<td>59.0</td>
+</tr>
+<tr>
+<td><strong>SFT (本文纠偏修复)</strong></td>
+<td>33.6</td>
+<td>28.2</td>
+<td>65.4</td>
+<td>90.0</td>
+<td>40.6</td>
+<td>55.7</td>
+<td>52.2</td>
+<td>52.4</td>
+</tr>
+<tr>
+<td><strong>SFT-then-RL (50 步截断)</strong></td>
+<td>37.1</td>
+<td>29.4</td>
+<td>70.3</td>
+<td>91.7</td>
+<td><strong>44.1</strong></td>
+<td>61.3</td>
+<td>55.6</td>
+<td>59.2</td>
+</tr>
+<tr>
+<td><strong>SFT-then-RL (完整 500 步)</strong></td>
+<td><strong>40.4</strong></td>
+<td><strong>29.8</strong></td>
+<td>73.2</td>
+<td><strong>92.0</strong></td>
+<td>43.9</td>
+<td><strong>62.8</strong></td>
+<td><strong>57.0</strong></td>
+<td>59.9</td>
+</tr>
+<tr>
+<td><strong>Llama-3.1-8B</strong></td>
+<td></td>
+<td></td>
+<td></td>
+<td></td>
+<td></td>
+<td></td>
+<td></td>
+<td></td>
+</tr>
+<tr>
+<td>LUFFY</td>
+<td>0.8</td>
+<td>–</td>
+<td>13.1</td>
+<td>34.6</td>
+<td>12.5</td>
+<td>10.8</td>
+<td>14.4</td>
+<td>–</td>
+</tr>
+<tr>
+<td>ReLIFT</td>
+<td>0.6</td>
+<td>–</td>
+<td>14.5</td>
+<td>35.4</td>
+<td>14.7</td>
+<td>12.8</td>
+<td>15.6</td>
+<td>–</td>
+</tr>
+<tr>
+<td>SRFT</td>
+<td>1.9</td>
+<td>–</td>
+<td>14.3</td>
+<td>40.1</td>
+<td>15.3</td>
+<td>9.5</td>
+<td>16.2</td>
+<td>–</td>
+</tr>
+<tr>
+<td>Prefix-RFT</td>
+<td>1.3</td>
+<td>–</td>
+<td>13.3</td>
+<td>40.6</td>
+<td>18.1</td>
+<td>11.9</td>
+<td>17.0</td>
+<td>–</td>
+</tr>
+<tr>
+<td>HPT</td>
+<td>2.1</td>
+<td>–</td>
+<td>18.6</td>
+<td>47.8</td>
+<td>18.8</td>
+<td>20.4</td>
+<td>21.5</td>
+<td>–</td>
+</tr>
+<tr>
+<td><strong>SFT (本文纠偏修复)</strong></td>
+<td>7.0</td>
+<td>–</td>
+<td>40.4</td>
+<td>68.4</td>
+<td>17.3</td>
+<td>36.2</td>
+<td>33.9</td>
+<td>–</td>
+</tr>
+<tr>
+<td><strong>SFT-then-RL (完整 500 步)</strong></td>
+<td><strong>16.5</strong></td>
+<td>–</td>
+<td><strong>53.9</strong></td>
+<td><strong>78.6</strong></td>
+<td><strong>20.7</strong></td>
+<td><strong>48.5</strong></td>
+<td><strong>43.7</strong></td>
+<td>–</td>
+</tr>
+</tbody>
+</table>
+<h3 id="_9">消融实验<a class="headerlink" href="#_9" title="Permanent link">&para;</a></h3>
+<p><strong>1. OpenRLHF 底层 Bug 逐项剥离消融（Qwen2.5-Math-7B SFT）</strong></p>
+<table>
+<thead>
+<tr>
+<th>配置与修复项</th>
+<th>AIME 24</th>
+<th>AIME 25</th>
+<th>AMC</th>
+<th>MATH-500</th>
+<th>Olympiad</th>
+<th>MMLU-Pro</th>
+<th>平均分 (Avg)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>OpenRLHF 原生基线（含两项 Bug）</td>
+<td>25.8</td>
+<td>25.2</td>
+<td>59.0</td>
+<td>85.9</td>
+<td>50.4</td>
+<td>43.8</td>
+<td>48.3</td>
+</tr>
+<tr>
+<td>+ 仅修复损失聚合 Bug</td>
+<td>28.7</td>
+<td>24.4</td>
+<td>60.1</td>
+<td>85.5</td>
+<td>51.8</td>
+<td>44.0</td>
+<td>49.1 (+0.8)</td>
+</tr>
+<tr>
+<td>+ 仅修复 CPU 卸载优化器 Bug</td>
+<td>35.1</td>
+<td>26.9</td>
+<td>64.9</td>
+<td>88.6</td>
+<td>55.3</td>
+<td>49.4</td>
+<td>53.4 (+5.1)</td>
+</tr>
+<tr>
+<td>+ 两项 Bug 完全修复</td>
+<td>34.9</td>
+<td>28.2</td>
+<td>65.5</td>
+<td>89.7</td>
+<td>55.6</td>
+<td>49.8</td>
+<td><strong>54.0 (+5.7)</strong></td>
+</tr>
+<tr>
+<td>独立 verl 框架基线对照</td>
+<td>33.6</td>
+<td>28.2</td>
+<td>65.4</td>
+<td>90.0</td>
+<td>55.7</td>
+<td>50.2</td>
+<td>53.8</td>
+</tr>
+</tbody>
+</table>
+<p><strong>2. 训练步数与计算 FLOPs 效益分析（Qwen2.5-Math-7B）</strong></p>
+<table>
+<thead>
+<tr>
+<th>训练方案</th>
+<th>域内数学平均 (ID)</th>
+<th>域外综合平均 (OOD)</th>
+<th>训练总算力消耗 (FLOPs, <span class="arithmatex">\(\times 10^{19}\)</span>)</th>
+<th>算力相对比率</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>LUFFY</td>
+<td>46.3</td>
+<td>58.0</td>
+<td>6.65</td>
+<td>1.83×</td>
+</tr>
+<tr>
+<td>ReLIFT</td>
+<td>48.8</td>
+<td>56.2</td>
+<td>8.76</td>
+<td>2.41×</td>
+</tr>
+<tr>
+<td><strong>SFT-then-RL (50 步截断)</strong></td>
+<td><strong>55.6</strong></td>
+<td><strong>59.2</strong></td>
+<td><strong>3.63</strong></td>
+<td><strong>1.00× (最省)</strong></td>
+</tr>
+<tr>
+<td>SFT-then-RL (500 步全量)</td>
+<td>57.0</td>
+<td>59.9</td>
+<td>~12.0</td>
+<td>3.30×</td>
+</tr>
+</tbody>
+</table>
+<h3 id="_10">关键发现<a class="headerlink" href="#_10" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>优化器通信 Bug 是性能被严重压制的主因</strong>：仅修复 DeepSpeed 优化器 CPU 卸载时的累积拷贝错误，即可使 SFT 评分直接从 48.3 跃升至 53.4（绝对提升 +5.1），贡献了超过 90% 的基线回升幅度；而损失聚合 Bug 主要导致训练 loss 的剧烈震荡，完全修复后进一步提高至 54.0，彻底补齐与独立原生 verl 实现（53.8）的鸿沟。</li>
+<li><strong>混合策略在弱底座模型上暴露机制性失效</strong>：在未经大量数学领域预训练的 Llama-3.1-8B 上，混合策略方法因无法从自身 Rollout 中获得足够奖励信号而陷入停滞（训练奖励全流程低于 30%，评测均分仅 14~21 分）；而 SFT-then-RL 依靠前序 SFT 赋予模型完备的解题能力，使 RL 阶段直接从 60% 奖励冷启动并持续提升，最终取得 43.7 的均分，以 +22.2 点的压倒性优势领先。</li>
+<li><strong>50 步 RL 即可超越所有混合策略</strong>：在 SFT 充分提供强先验后，仅需 50 步 RLVR 即可取得 55.6 的均分，超越此前最佳混合策略（SRFT 53.2）达 2.4 分，且算力消耗仅为 LUFFY 的 54.5% 和 ReLIFT 的 41.4%。</li>
+</ul>
+<h2 id="_11">亮点与洞察<a class="headerlink" href="#_11" title="Permanent link">&para;</a></h2>
+<ul>
+<li><strong>深刻揭示了系统软件缺陷对机器学习算法结论的系统性污染</strong>：开源训练基础设施中的静默代码缺陷足以系统性拉低基线达 5.7 分，制造出多篇顶级会议论文的虚假 SOTA。</li>
+<li><strong>清晰确立了后训练中「知识注入」与「策略锐化」的二阶段分工边界</strong>：SFT 负责高密度注入推理知识与格式，RL 负责在有效解空间内锐化高胜率路径并去除思维冗余；在模型尚未掌握解题能力前强行混合探索，只会互相干扰并徒增无效算力消耗。</li>
+<li><strong>极具复用价值的跨框架验证准则</strong>：机器学习实证研究应当在 verl、OpenRLHF、FSDP 等不同系统栈间进行 cross-framework 验证，避免将分布式工程 Bug 误判为算法创新。</li>
+</ul>
+<h2 id="_12">局限与展望<a class="headerlink" href="#_12" title="Permanent link">&para;</a></h2>
+<ul>
+<li>实验范围主要集中于 7B/8B 尺度的开源模型及数学推理任务，尚未在更大参数规模（如 70B+）以及代码生成、一般逻辑规划等更广泛的领域进行验证。</li>
+<li>论文将混合策略方法作为 SFT-then-RL 的单阶段替代方案进行批判，并未深入探讨若在「正确修复的 SFT 检查点之上」再执行混合策略是否能够带来额外增益。</li>
+<li>未来可进一步探索针对更难前沿问题时，SFT 之后高阶在线主动检索与 RL 探索的有机结合。</li>
+</ul>
+<h2 id="_13">相关工作与启发<a class="headerlink" href="#_13" title="Permanent link">&para;</a></h2>
+<ul>
+<li><strong>vs LUFFY / ReLIFT</strong>: LUFFY 试图在 GRPO 中混入非策略专家轨迹，ReLIFT 频繁交替 SFT 与 RL；本文证明其优势完全源于对比了存在 Bug 的 SFT 基线，真实条件下单阶段混合策略既不稳定也更浪费算力。</li>
+<li><strong>vs SRFT / HPT</strong>: SRFT 依靠损失权重平衡，HPT 依靠门控切换；但 SRFT 的基线采用了过低的学习率（降了 10 倍），修整超参数与框架缺陷后，经典 SFT-then-RL 均能显著胜出。</li>
+</ul>
+<h2 id="_14">评分<a class="headerlink" href="#_14" title="Permanent link">&para;</a></h2>
+<ul>
+<li>新颖性: ⭐⭐⭐⭐☆ 极具敏锐洞察力的严谨实证解构工作，精准击中多篇顶会论文依赖的系统缺陷命门。</li>
+<li>实验充分度: ⭐⭐⭐⭐⭐ 涵盖 2 个模型族、9 项综合基准、跨节点多 GPU 严格端到端复现、消融与 FLOPs 详尽测算。</li>
+<li>写作质量: ⭐⭐⭐⭐⭐ 逻辑缜密，叙事引人入胜，实验分析直击要害。</li>
+<li>价值: ⭐⭐⭐⭐⭐ 对 LLM 后训练领域具有拨乱反正的标杆价值，纠偏了整个社区的研究航向。</li>
+</ul>
+<!-- RELATED:START -->
+
+<div class="related-papers">
+<h2 id="_15">相关论文<a class="headerlink" href="#_15" title="Permanent link">&para;</a></h2>
+<ul>
+<li><a href="../../../ICML2026/llm_reasoning/beyond_two-stage_training_cooperative_sft_and_rl_for_llm_reasoning/">[ICML 2026] Beyond Two-Stage Training: Cooperative SFT and RL for LLM Reasoning</a></li>
+<li><a href="https://papernotes.org/NeurIPS2026/llm_reasoning/memorize_theorems_not_instances_probing_sft_generalization_through_mathemat/">[NeurIPS 2026] Memorize Theorems, Not Instances: Probing SFT Generalization through Mathematical Reasoning</a></li>
+<li><a href="https://papernotes.org/NeurIPS2026/llm_reasoning/what_are_key_factors_for_updates_in_rl_for_llm_reasoning/">[NeurIPS 2026] What are Key Factors for Updates in RL for LLM Reasoning?</a></li>
+<li><a href="https://papernotes.org/NeurIPS2026/llm_reasoning/explang_improved_exploration_and_exploitation_in_llm_reasoning_with_on_policy_th/">[NeurIPS 2026] ExpLang: Improved Exploration and Exploitation in LLM Reasoning with On-Policy Thinking Language Selection</a></li>
+<li><a href="../listwise_policy_optimization_group_based_rlvr_as_target_projection_on_the_l/">[NeurIPS 2026] Listwise Policy Optimization: Group-based RLVR as Target-Projection on the LLM Response Simplex</a></li>
+</ul>
+</div>
+<!-- RELATED:END -->
+
+
+
+
+
+
+
+  
+  
+
+
+
+
+
+
+                
+
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  回到页面顶部
+</button>
+        
+      </main>
+      
+        
+<footer class="md-footer" data-nosnippet>
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      
+<div class="md-copyright personal-attribution">
+  
+  <div class="personal-attribution__original">✨本站笔记由 AI 辅助生成，仅供学术参考，如有错误欢迎指正</div>
+  
+  <div class="personal-attribution__row">
+    <span class="personal-attribution__label">内容来源</span>
+    <span>基于 <a href="https://github.com/zhaoyang97/Paper-Notes">Paper-Notes · zhaoyang97</a></span>
+    <span class="personal-attribution__divider" aria-hidden="true">·</span>
+    <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/">CC BY-NC-SA 4.0</a>
+    <span class="personal-attribution__divider" aria-hidden="true">·</span>
+    <a href="../../../MyNotes/about/">版权与来源说明</a>
+  </div>
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+      <div class="md-progress" data-md-component="progress" role="progressbar"></div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "../../..", "features": ["navigation.instant", "navigation.instant.progress", "navigation.tabs", "navigation.sections", "navigation.indexes", "navigation.top", "navigation.prune", "content.code.copy", "toc.follow"], "search": "../../../assets/javascripts/workers/search.2c215733.min.js", "tags": null, "translations": {"clipboard.copied": "\u5df2\u590d\u5236", "clipboard.copy": "\u590d\u5236", "search.result.more.one": "\u5728\u8be5\u9875\u4e0a\u8fd8\u6709 1 \u4e2a\u7b26\u5408\u6761\u4ef6\u7684\u7ed3\u679c", "search.result.more.other": "\u5728\u8be5\u9875\u4e0a\u8fd8\u6709 # \u4e2a\u7b26\u5408\u6761\u4ef6\u7684\u7ed3\u679c", "search.result.none": "\u6ca1\u6709\u627e\u5230\u7b26\u5408\u6761\u4ef6\u7684\u7ed3\u679c", "search.result.one": "\u627e\u5230 1 \u4e2a\u7b26\u5408\u6761\u4ef6\u7684\u7ed3\u679c", "search.result.other": "# \u4e2a\u7b26\u5408\u6761\u4ef6\u7684\u7ed3\u679c", "search.result.placeholder": "\u952e\u5165\u4ee5\u5f00\u59cb\u641c\u7d22", "search.result.term.missing": "\u7f3a\u5c11", "select.version": "\u9009\u62e9\u5f53\u524d\u7248\u672c"}, "version": null}</script>
+    
+    
+
+      <script src="../../../assets/javascripts/bundle.d7400e89.min.js"></script>
+      
+        <script src="../../../javascripts/title-link.js"></script>
+      
+        <script src="../../../javascripts/mathjax.js"></script>
+      
+        <script src="https://unpkg.com/mathjax@3.2.2/es5/tex-mml-chtml.js"></script>
+      
+        <script src="../../../javascripts/search-page.js"></script>
+      
+    
+
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/mathjax/3.2.2/es5/tex-mml-chtml.min.js"></script>
+
+
+  </body>
+</html>

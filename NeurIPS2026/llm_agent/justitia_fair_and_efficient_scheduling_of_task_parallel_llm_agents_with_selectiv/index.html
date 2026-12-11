@@ -1,0 +1,2469 @@
+
+<!doctype html>
+<html lang="zh" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="[NeurIPS2026][LLM Agent][Task-parallel Scheduling] Justitia 针对多租户共享 GPU 集群上任务并行型大模型智能体（Task-parallel LLM Agents）的服务瓶颈，提出“选择性宠溺（Selective Pampering）”调度原则，结合以显存时空开销为核心的开销建模、轻量级特定智能体 MLP 需求预测以及基于虚拟时间的 GPS 公平排队算法，在严格保证最坏时延有界的前提下将智能体平均完成时间大幅缩短 57.5%。">
+      
+      
+      
+        <link rel="canonical" href="https://flyme45.github.io/Paper-Notes/NeurIPS2026/llm_agent/justitia_fair_and_efficient_scheduling_of_task_parallel_llm_agents_with_selectiv/">
+      
+      
+      
+      
+        
+      
+      
+      <link rel="icon" href="../../../assets/favicon.svg">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.7.7">
+    
+    
+
+  <title>[论文解读] Justitia: Fair and Efficient Scheduling of Task-parallel LLM Agents with Selective Pampering</title>
+
+    
+      <link rel="stylesheet" href="../../../assets/stylesheets/main.ec1eaa64.min.css">
+      
+        
+        <link rel="stylesheet" href="../../../assets/stylesheets/palette.ab4e12ef.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+    
+    
+      <link rel="stylesheet" href="../../../stylesheets/personal-attribution.css">
+    
+      <link rel="stylesheet" href="../../../stylesheets/extra.css">
+    
+    <script>__md_scope=new URL("../../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+
+<meta name="msvalidate.01" content="114D58B390D11BE882DB17E9BF9BF2F2" />
+
+
+
+
+<script data-site-url="https://flyme45.github.io/Paper-Notes/"
+        data-analytics-token="addbd9c7107a490092d47711a630688f">
+(function() {
+  var analyticsConfig = document.currentScript.dataset;
+  var canonicalHost = new URL(analyticsConfig.siteUrl).hostname;
+  if (window.location.hostname !== canonicalHost) return;
+
+  var beacon = document.createElement('script');
+  beacon.src = 'https://static.cloudflareinsights.com/beacon.min.js';
+  beacon.dataset.cfBeacon = JSON.stringify({
+    token: analyticsConfig.analyticsToken
+  });
+  document.head.appendChild(beacon);
+})();
+</script>
+
+
+
+<meta name="robots" content="index,follow,max-snippet:180,max-image-preview:large" />
+<meta name="googlebot" content="index,follow,max-snippet:180,max-image-preview:large" />
+
+
+<script>
+(function() {
+  function markChromeNoSnippet() {
+    var selectors = [
+      '.md-header', '.md-tabs', '.md-sidebar', '.md-search',
+      '.md-footer', '.md-source', '.md-top'
+    ];
+    selectors.forEach(function(selector) {
+      document.querySelectorAll(selector).forEach(function(node) {
+        node.setAttribute('data-nosnippet', '');
+      });
+    });
+  }
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', markChromeNoSnippet);
+  } else {
+    markChromeNoSnippet();
+  }
+})();
+</script>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<meta name="keywords" content="NeurIPS2026, LLM Agent, Task-parallel Scheduling, Selective Pampering, Generalized Processor Sharing, KV Cache Bottleneck, Finish-time Fairness" />
+
+
+<meta property="article:tag" content="NeurIPS2026" />
+
+<meta property="article:tag" content="LLM Agent" />
+
+<meta property="article:tag" content="Task-parallel Scheduling" />
+
+<meta property="article:tag" content="Selective Pampering" />
+
+<meta property="article:tag" content="Generalized Processor Sharing" />
+
+<meta property="article:tag" content="KV Cache Bottleneck" />
+
+<meta property="article:tag" content="Finish-time Fairness" />
+
+
+
+
+<!-- OpenGraph & Twitter Card -->
+<meta property="og:site_name" content="📚 AI Paper Notes" />
+<meta property="og:type" content="article" />
+<meta property="og:url" content="https://flyme45.github.io/Paper-Notes/NeurIPS2026/llm_agent/justitia_fair_and_efficient_scheduling_of_task_parallel_llm_agents_with_selectiv/" />
+<meta property="og:title" content="[论文解读] Justitia: Fair and Efficient Scheduling of Task-parallel LLM Agents with Selective Pampering" />
+<meta property="og:description" content="[NeurIPS2026][LLM Agent][Task-parallel Scheduling] Justitia 针对多租户共享 GPU 集群上任务并行型大模型智能体（Task-parallel LLM Agents）的服务瓶颈，提出“选择性宠溺（Selective Pampering）”调度原则，结合以显存时空开销为核心的开销建模、轻量级特定智能体 MLP 需求预测以及基于虚拟时间的 GPS 公平排队算法，在严格保证最坏时延有界的前提下将智能体平均完成时间大幅缩短 57.5%。" />
+<meta name="twitter:card" content="summary" />
+<meta name="twitter:title" content="[论文解读] Justitia: Fair and Efficient Scheduling of Task-parallel LLM Agents with Selective Pampering" />
+<meta name="twitter:description" content="[NeurIPS2026][LLM Agent][Task-parallel Scheduling] Justitia 针对多租户共享 GPU 集群上任务并行型大模型智能体（Task-parallel LLM Agents）的服务瓶颈，提出“选择性宠溺（Selective Pampering）”调度原则，结合以显存时空开销为核心的开销建模、轻量级特定智能体 MLP 需求预测以及基于虚拟时间的 GPS 公平排队算法，在严格保证最坏时延有界的前提下将智能体平均完成时间大幅缩短 57.5%。" />
+
+
+<!-- JSON-LD: Organization (site-wide entity; referenced by @id elsewhere) -->
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "Organization",
+  "@id": "https://papernotes.org/#organization",
+  "name": "AI Paper Notes",
+  "alternateName": "论文笔记",
+  "url": "https://papernotes.org/",
+  "sameAs": [
+    "https://github.com/zhaoyang97/Paper-Notes",
+    "https://en.papernotes.org/"
+  ]
+}
+</script>
+
+<!-- JSON-LD: ScholarlyArticle (paper page) -->
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "ScholarlyArticle",
+  "name": "[\u8bba\u6587\u89e3\u8bfb] Justitia: Fair and Efficient Scheduling of Task-parallel LLM Agents with Selective Pampering",
+  "headline": "[\u8bba\u6587\u89e3\u8bfb] Justitia: Fair and Efficient Scheduling of Task-parallel LLM Agents with Selective Pampering",
+  "description": "[NeurIPS2026][LLM Agent][Task-parallel Scheduling] Justitia \u9488\u5bf9\u591a\u79df\u6237\u5171\u4eab GPU \u96c6\u7fa4\u4e0a\u4efb\u52a1\u5e76\u884c\u578b\u5927\u6a21\u578b\u667a\u80fd\u4f53\uff08Task-parallel LLM Agents\uff09\u7684\u670d\u52a1\u74f6\u9888\uff0c\u63d0\u51fa\u201c\u9009\u62e9\u6027\u5ba0\u6eba\uff08Selective Pampering\uff09\u201d\u8c03\u5ea6\u539f\u5219\uff0c\u7ed3\u5408\u4ee5\u663e\u5b58\u65f6\u7a7a\u5f00\u9500\u4e3a\u6838\u5fc3\u7684\u5f00\u9500\u5efa\u6a21\u3001\u8f7b\u91cf\u7ea7\u7279\u5b9a\u667a\u80fd\u4f53 MLP \u9700\u6c42\u9884\u6d4b\u4ee5\u53ca\u57fa\u4e8e\u865a\u62df\u65f6\u95f4\u7684 GPS \u516c\u5e73\u6392\u961f\u7b97\u6cd5\uff0c\u5728\u4e25\u683c\u4fdd\u8bc1\u6700\u574f\u65f6\u5ef6\u6709\u754c\u7684\u524d\u63d0\u4e0b\u5c06\u667a\u80fd\u4f53\u5e73\u5747\u5b8c\u6210\u65f6\u95f4\u5927\u5e45\u7f29\u77ed 57.5%\u3002",
+  "url": "https://flyme45.github.io/Paper-Notes/NeurIPS2026/llm_agent/justitia_fair_and_efficient_scheduling_of_task_parallel_llm_agents_with_selectiv/",
+  "mainEntityOfPage": "https://flyme45.github.io/Paper-Notes/NeurIPS2026/llm_agent/justitia_fair_and_efficient_scheduling_of_task_parallel_llm_agents_with_selectiv/",
+  "inLanguage": "zh-CN",
+  "isAccessibleForFree": true,
+  "learningResourceType": "AI paper note",
+  "genre": "论文解读",
+  
+  "keywords": "NeurIPS2026, LLM Agent, Task-parallel Scheduling, Selective Pampering, Generalized Processor Sharing, KV Cache Bottleneck, Finish-time Fairness",
+  "about": [
+    { "@type": "Thing", "name": "NeurIPS2026" },
+    { "@type": "Thing", "name": "LLM Agent" },
+    { "@type": "Thing", "name": "Task-parallel Scheduling" },
+    { "@type": "Thing", "name": "Selective Pampering" },
+    { "@type": "Thing", "name": "Generalized Processor Sharing" },
+    { "@type": "Thing", "name": "KV Cache Bottleneck" },
+    { "@type": "Thing", "name": "Finish-time Fairness" }
+  ],
+  
+  "datePublished": "2026-12-12",
+  "dateModified": "2026-12-12",
+  "author": { "@id": "https://papernotes.org/#organization" },
+  "publisher": { "@id": "https://papernotes.org/#organization" }
+}
+</script>
+
+
+<!-- JSON-LD: BreadcrumbList -->
+
+
+
+
+
+
+
+
+
+
+
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "BreadcrumbList",
+  "itemListElement": [
+    {
+      "@type": "ListItem",
+      "position": 1,
+      "name": "AI Paper Notes",
+      "item": "https://flyme45.github.io/Paper-Notes/"
+    },
+    {
+      "@type": "ListItem",
+      "position": 2,
+      "name": "[\u8bba\u6587\u89e3\u8bfb] Justitia: Fair and Efficient Scheduling of Task-parallel LLM Agents with Selective Pampering",
+      "item": "https://flyme45.github.io/Paper-Notes/NeurIPS2026/llm_agent/justitia_fair_and_efficient_scheduling_of_task_parallel_llm_agents_with_selectiv/"
+    }
+  ]
+}
+</script>
+
+
+
+<script>
+(function() {
+  "use strict";
+  var entities = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", "#39": "'" };
+
+  // The index stores HTML-escaped titles; readers usually paste plain text.
+  function titleKey(value) {
+    return value.replace(/&(amp|lt|gt|quot|apos|#39);/g, function(_, entity) {
+      return entities[entity];
+    }).normalize("NFKC").toLowerCase()
+      .replace(/^\s*\[(?:论文解读|paper note)\]\s*/, "")
+      .replace(/[\u00ad\u200b-\u200d\ufeff]/g, "")
+      .replace(/[\p{P}\s]+/gu, " ").trim();
+  }
+
+  var distinctionKeys = new Set([
+    "oral", "spotlight", "highlight", "sac-highlight", "best-paper",
+    "best-student-paper", "best-paper-runner-up", "best-social-impact-paper",
+    "best-resource-paper", "best-theme-paper", "honorable-mention", "outstanding-paper"
+  ]);
+
+  function distinctionKey(query) {
+    var key = titleKey(query).replace(/ /g, "-");
+    if (key === "honourable-mention") key = "honorable-mention";
+    return distinctionKeys.has(key) ? key : "";
+  }
+
+  window.__pnSearchTitle = { key: titleKey, distinction: distinctionKey };
+})();
+</script>
+
+<script>
+(function() {
+  // ── Bilingual query expansion mapping (中↔英) ──
+  var P = [
+    "上下文学习|in-context learning","持续学习|continual learning","课程学习|curriculum learning",
+    "小样本学习|few-shot learning","零样本|zero-shot","元学习|meta-learning",
+    "模仿学习|imitation learning","主动学习|active learning","自监督学习|self-supervised learning",
+    "多任务学习|multi-task learning","迁移学习|transfer learning","强化学习|reinforcement learning",
+    "对比学习|contrastive learning","知识蒸馏|knowledge distillation","联邦学习|federated learning",
+    "微调|fine-tuning","预训练|pre-training","指令微调|instruction tuning",
+    "合成数据|synthetic data","数据增强|data augmentation",
+    "推理|reasoning","空间推理|spatial reasoning","视觉推理|visual reasoning",
+    "幻觉|hallucination","越狱攻击|jailbreak","对齐|alignment","奖励模型|reward model",
+    "偏好优化|preference optimization","推测解码|speculative decoding","长上下文|long context",
+    "知识编辑|knowledge editing","知识图谱|knowledge graph","代码生成|code generation",
+    "多智能体|multi-agent","具身智能|embodied ai","视觉定位|visual grounding",
+    "文生图|text-to-image","视频生成|video generation","新视角合成|novel view synthesis",
+    "运动生成|motion generation","鲁棒性|robustness","对抗攻击|adversarial attack",
+    "差分隐私|differential privacy","可解释性|interpretability","泛化|generalization",
+    "不确定性|uncertainty","异常检测|anomaly detection","因果推理|causal inference",
+    "基础模型|foundation model","世界模型|world model","扩散模型|diffusion model",
+    "目标检测|object detection","语义分割|semantic segmentation","实例分割|instance segmentation",
+    "图像分割|image segmentation","点云|point cloud","深度估计|depth estimation",
+    "光流|optical flow","姿态估计|pose estimation","图像复原|image restoration",
+    "图像生成|image generation","图像编辑|image editing","超分辨率|super-resolution",
+    "视频理解|video understanding","动作识别|action recognition","视觉问答|visual question answering",
+    "文生视频|text-to-video","语音识别|speech recognition","自动驾驶|autonomous driving",
+    "遥感|remote sensing","医学影像|medical imaging","模型压缩|model compression",
+    "量化|quantization","多模态|multi-modal","跨模态|cross-modal",
+    "图神经网络|graph neural network","注意力机制|attention mechanism",
+    "域适应|domain adaptation","领域泛化|domain generalization","分布外|out-of-distribution",
+    "开放词汇|open-vocabulary","人脸识别|face recognition","机器翻译|machine translation",
+    "情感分析|sentiment analysis","文档理解|document understanding","问答|question answering",
+    "轨迹预测|trajectory prediction","图像修复|image inpainting","去噪|denoising",
+    "模型剪枝|model pruning","参数高效微调|parameter-efficient fine-tuning",
+    "灾难性遗忘|catastrophic forgetting","3D目标检测|3d object detection",
+  ];
+  var M = {};
+  P.forEach(function(p) { var s = p.split('|'); M[s[0]] = s[1]; M[s[1]] = s[0]; });
+
+  function expand(q) {
+    var ql = q.toLowerCase().trim();
+    if (M[ql]) return q + ' ' + M[ql];
+    var extra = [], seen = {};
+    for (var t in M) {
+      if (ql.indexOf(t) !== -1 && !seen[M[t]]) { seen[M[t]] = true; extra.push(M[t]); }
+    }
+    return extra.length ? q + ' ' + extra.join(' ') : q;
+  }
+  window.__pnExpand = expand;
+})();
+</script>
+
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="custom" data-md-color-accent="deep-purple">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#justitia-fair-and-efficient-scheduling-of-task-parallel-llm-agents-with-selective-pampering" class="md-skip">
+          跳转至
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      
+
+
+<header class="md-header" data-md-component="header" data-nosnippet>
+  <nav class="md-header__inner md-grid" aria-label="页眉">
+    <a href="../../.." title="📚 AI Paper Notes" class="md-header__button md-logo" aria-label="📚 AI Paper Notes" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 21.5c-1.35-.85-3.8-1.5-5.5-1.5-1.65 0-3.35.3-4.75 1.05-.1.05-.15.05-.25.05-.25 0-.5-.25-.5-.5V6c.6-.45 1.25-.75 2-1 1.11-.35 2.33-.5 3.5-.5 1.95 0 4.05.4 5.5 1.5 1.45-1.1 3.55-1.5 5.5-1.5 1.17 0 2.39.15 3.5.5.75.25 1.4.55 2 1v14.6c0 .25-.25.5-.5.5-.1 0-.15 0-.25-.05-1.4-.75-3.1-1.05-4.75-1.05-1.7 0-4.15.65-5.5 1.5M12 8v11.5c1.35-.85 3.8-1.5 5.5-1.5 1.2 0 2.4.15 3.5.5V7c-1.1-.35-2.3-.5-3.5-.5-1.7 0-4.15.65-5.5 1.5m1 3.5c1.11-.68 2.6-1 4.5-1 .91 0 1.76.09 2.5.28V9.23c-.87-.15-1.71-.23-2.5-.23q-2.655 0-4.5.84zm4.5.17c-1.71 0-3.21.26-4.5.79v1.69c1.11-.65 2.6-.99 4.5-.99 1.04 0 1.88.08 2.5.24v-1.5c-.87-.16-1.71-.23-2.5-.23m2.5 2.9c-.87-.16-1.71-.24-2.5-.24-1.83 0-3.33.27-4.5.8v1.69c1.11-.66 2.6-.99 4.5-.99 1.04 0 1.88.08 2.5.24z"/></svg>
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            📚 AI Paper Notes
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              [论文解读] Justitia: Fair and Efficient Scheduling of Task-parallel LLM Agents with Selective Pampering
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: light)" data-md-color-scheme="default" data-md-color-primary="custom" data-md-color-accent="deep-purple"  aria-label="切换暗色模式"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="切换暗色模式" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 7a5 5 0 0 1 5 5 5 5 0 0 1-5 5 5 5 0 0 1-5-5 5 5 0 0 1 5-5m0 2a3 3 0 0 0-3 3 3 3 0 0 0 3 3 3 3 0 0 0 3-3 3 3 0 0 0-3-3m0-7 2.39 3.42C13.65 5.15 12.84 5 12 5s-1.65.15-2.39.42zM3.34 7l4.16-.35A7.2 7.2 0 0 0 5.94 8.5c-.44.74-.69 1.5-.83 2.29zm.02 10 1.76-3.77a7.131 7.131 0 0 0 2.38 4.14zM20.65 7l-1.77 3.79a7.02 7.02 0 0 0-2.38-4.15zm-.01 10-4.14.36c.59-.51 1.12-1.14 1.54-1.86.42-.73.69-1.5.83-2.29zM12 22l-2.41-3.44c.74.27 1.55.44 2.41.44.82 0 1.63-.17 2.37-.44z"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: dark)" data-md-color-scheme="slate" data-md-color-primary="indigo" data-md-color-accent="deep-purple"  aria-label="切换亮色模式"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="切换亮色模式" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="m17.75 4.09-2.53 1.94.91 3.06-2.63-1.81-2.63 1.81.91-3.06-2.53-1.94L12.44 4l1.06-3 1.06 3zm3.5 6.91-1.64 1.25.59 1.98-1.7-1.17-1.7 1.17.59-1.98L15.75 11l2.06-.05L18.5 9l.69 1.95zm-2.28 4.95c.83-.08 1.72 1.1 1.19 1.85-.32.45-.66.87-1.08 1.27C15.17 23 8.84 23 4.94 19.07c-3.91-3.9-3.91-10.24 0-14.14.4-.4.82-.76 1.27-1.08.75-.53 1.93.36 1.85 1.19-.27 2.86.69 5.83 2.89 8.02a9.96 9.96 0 0 0 8.02 2.89m-1.64 2.02a12.08 12.08 0 0 1-7.8-3.47c-2.17-2.19-3.33-5-3.49-7.82-2.81 3.14-2.7 7.96.31 10.98 3.02 3.01 7.84 3.12 10.98.31"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    <a class="md-header__button md-icon pn-header-search" href="../../../search/" aria-label="搜论文" title="搜论文 (按 / 快捷搜索)">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+      <span class="pn-header-search__label">搜论文</span>
+      <kbd class="pn-header-search__kbd" aria-hidden="true">/</kbd>
+    </a>
+    
+      <div class="md-header__source">
+        <a href="https://github.com/zhaoyang97/Paper-Notes" title="前往仓库" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    Star on GitHub
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+            
+
+<nav class="md-tabs" aria-label="标签" data-md-component="tabs" data-nosnippet>
+  <div class="md-grid">
+    <ul class="md-tabs__list">
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../EMNLP2026/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  📄 EMNLP2026
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../../.." class="md-tabs__link">
+        
+  
+  
+    
+  
+  🏠 首页
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../AAAI2027/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  🤖 AAAI2027
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../CVPR2026/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  📷 CVPR2026
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../ICLR2026/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  🔬 ICLR2026
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../ECCV2026/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  🎞️ ECCV2026
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../ACL2026/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  💬 ACL2026
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../ICML2026/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  🧪 ICML2026
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../AAAI2026/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  🤖 AAAI2026
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../NeurIPS2025/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  🧠 NeurIPS2025
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../ICCV2025/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  📹 ICCV2025
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../ICML2025/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  🧪 ICML2025
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../ACL2025/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  💬 ACL2025
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../CVPR2025/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  📷 CVPR2025
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../ECCV2024/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  🎞️ ECCV2024
+
+        </a>
+      </li>
+    
+  
+
+      
+    </ul>
+  </div>
+</nav>
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+  
+    
+    
+    <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" data-nosnippet >
+      <div class="md-sidebar__scrollwrap">
+        <div class="md-sidebar__inner">
+          
+
+
+  
+
+
+<nav class="md-nav md-nav--primary md-nav--lifted" aria-label="导航栏" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="../../.." title="📚 AI Paper Notes" class="md-nav__button md-logo" aria-label="📚 AI Paper Notes" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 21.5c-1.35-.85-3.8-1.5-5.5-1.5-1.65 0-3.35.3-4.75 1.05-.1.05-.15.05-.25.05-.25 0-.5-.25-.5-.5V6c.6-.45 1.25-.75 2-1 1.11-.35 2.33-.5 3.5-.5 1.95 0 4.05.4 5.5 1.5 1.45-1.1 3.55-1.5 5.5-1.5 1.17 0 2.39.15 3.5.5.75.25 1.4.55 2 1v14.6c0 .25-.25.5-.5.5-.1 0-.15 0-.25-.05-1.4-.75-3.1-1.05-4.75-1.05-1.7 0-4.15.65-5.5 1.5M12 8v11.5c1.35-.85 3.8-1.5 5.5-1.5 1.2 0 2.4.15 3.5.5V7c-1.1-.35-2.3-.5-3.5-.5-1.7 0-4.15.65-5.5 1.5m1 3.5c1.11-.68 2.6-1 4.5-1 .91 0 1.76.09 2.5.28V9.23c-.87-.15-1.71-.23-2.5-.23q-2.655 0-4.5.84zm4.5.17c-1.71 0-3.21.26-4.5.79v1.69c1.11-.65 2.6-.99 4.5-.99 1.04 0 1.88.08 2.5.24v-1.5c-.87-.16-1.71-.23-2.5-.23m2.5 2.9c-.87-.16-1.71-.24-2.5-.24-1.83 0-3.33.27-4.5.8v1.69c1.11-.66 2.6-.99 4.5-.99 1.04 0 1.88.08 2.5.24z"/></svg>
+
+    </a>
+    📚 AI Paper Notes
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/zhaoyang97/Paper-Notes" title="前往仓库" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    Star on GitHub
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../EMNLP2026/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    📄 EMNLP2026
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../.." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    🏠 首页
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../AAAI2027/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    🤖 AAAI2027
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../CVPR2026/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    📷 CVPR2026
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../ICLR2026/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    🔬 ICLR2026
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../ECCV2026/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    🎞️ ECCV2026
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../ACL2026/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    💬 ACL2026
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../ICML2026/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    🧪 ICML2026
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../AAAI2026/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    🤖 AAAI2026
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../NeurIPS2025/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    🧠 NeurIPS2025
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../ICCV2025/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    📹 ICCV2025
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../ICML2025/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    🧪 ICML2025
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../ACL2025/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    💬 ACL2025
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../CVPR2025/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    📷 CVPR2025
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../ECCV2024/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    🎞️ ECCV2024
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+        </div>
+      </div>
+    </div>
+  
+  
+    
+    
+    <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" data-nosnippet >
+      <div class="md-sidebar__scrollwrap">
+        <div class="md-sidebar__inner">
+          
+
+<nav class="md-nav md-nav--secondary" aria-label="目录">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      目录
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#_1" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        一句话总结
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_2" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        研究背景与动机
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_3" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        方法详解
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_7" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        实验关键数据
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_11" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        亮点与洞察
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_12" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        局限性 / 可改进方向
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_13" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        相关工作与启发
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_14" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        评分
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_15" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        相关论文
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+        </div>
+      </div>
+    </div>
+  
+
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+
+  
+  
+  
+  
+<aside class="paper-seo-summary" aria-label="论文摘要">
+  <p class="paper-seo-summary__desc">[NeurIPS2026][LLM Agent][Task-parallel Scheduling] Justitia 针对多租户共享 GPU 集群上任务并行型大模型智能体（Task-parallel LLM Agents）的服务瓶颈，提出“选择性宠溺（Selective Pampering）”调度原则，结合以显存时空开销为核心的开销建模、轻量级特定智能体 MLP 需求预测以及基于虚拟时间的 GPS 公平排队算法，在严格保证最坏时延有界的前提下将智能体平均完成时间大幅缩短 57.5%。</p>
+  
+  <p class="paper-seo-summary__tags">标签：NeurIPS2026 · LLM Agent · Task-parallel Scheduling · Selective Pampering · Generalized Processor Sharing · KV Cache Bottleneck · Finish-time Fairness</p>
+  
+</aside>
+  
+
+
+                  
+
+  <nav class="md-tags" >
+    
+      
+      
+      
+      
+        <span class="md-tag">NeurIPS2026</span>
+      
+    
+      
+      
+      
+      
+        <span class="md-tag">LLM Agent</span>
+      
+    
+      
+      
+      
+      
+        <span class="md-tag">Task-parallel Scheduling</span>
+      
+    
+      
+      
+      
+      
+        <span class="md-tag">Selective Pampering</span>
+      
+    
+      
+      
+      
+      
+        <span class="md-tag">Generalized Processor Sharing</span>
+      
+    
+      
+      
+      
+      
+        <span class="md-tag">KV Cache Bottleneck</span>
+      
+    
+      
+      
+      
+      
+        <span class="md-tag">Finish-time Fairness</span>
+      
+    
+  </nav>
+
+
+  
+  
+
+
+<!-- 由 src/gen_stubs.py 自动生成 -->
+<h1 id="justitia-fair-and-efficient-scheduling-of-task-parallel-llm-agents-with-selective-pampering">Justitia: Fair and Efficient Scheduling of Task-parallel LLM Agents with Selective Pampering<a class="headerlink" href="#justitia-fair-and-efficient-scheduling-of-task-parallel-llm-agents-with-selective-pampering" title="Permanent link">&para;</a></h1>
+<p><strong>会议</strong>: NeurIPS2026<br />
+<strong>arXiv</strong>: <a href="https://arxiv.org/abs/2510.17015">2510.17015</a><br />
+<strong>论文</strong>: <a href="https://arxiv.org/abs/2510.17015">https://arxiv.org/abs/2510.17015</a> <a href="https://openreview.net/forum?id=4goa2ZsfNl">https://openreview.net/forum?id=4goa2ZsfNl</a><br />
+<strong>代码</strong>: 待确认<br />
+<strong>领域</strong>: llm_agent<br />
+<strong>关键词</strong>: LLM Agent, Task-parallel Scheduling, Selective Pampering, Generalized Processor Sharing, KV Cache Bottleneck, Finish-time Fairness</p>
+<h2 id="_1">一句话总结<a class="headerlink" href="#_1" title="Permanent link">&para;</a></h2>
+<p>Justitia 针对多租户共享 GPU 集群上任务并行型大模型智能体（Task-parallel LLM Agents）的服务瓶颈，提出“选择性宠溺（Selective Pampering）”调度原则，结合以显存时空开销为核心的开销建模、轻量级特定智能体 MLP 需求预测以及基于虚拟时间的 GPS 公平排队算法，在严格保证最坏时延有界的前提下将智能体平均完成时间大幅缩短 57.5%。</p>
+<h2 id="_2">研究背景与动机<a class="headerlink" href="#_2" title="Permanent link">&para;</a></h2>
+<p>随着大语言模型（LLM）能力的演进，基于多任务并发推理的复杂智能体工作流（Task-parallel LLM Agents）已成为解决实际挑战的主流范式。典型的典型场景包括超长文档的分块并发 MapReduce 摘要、多文档并行合并与交叉打分、事实核查工具链的并发子命题验证，以及复杂数学推理中的自洽性（Self-Consistency）多路径采样投票。在这些工作流中，端到端用户往往必须等待该智能体下辖的全部并发推理子任务均执行完毕才能获取最终结果，因此作业完成时间（Job Completion Time, JCT）是衡量服务效率的决定性指标。与此同时，现实生产集群普遍面临多用户、多智能体对有限 GPU 算力与显存资源的激烈竞争，系统必须防止资源抢占导致的头部阻塞（Head-of-Line Blocking）与大作业饥饿。</p>
+<p>然而，现存的 LLM 推理调度机制无法兼顾效率与公平。主流推理系统（如 vLLM、SGLang、Parrot）多采用先来先服务（FCFS），长任务极易阻塞后续短任务；追求效率的最短作业优先（SJF/SRJF）策略严重依赖输出长度预测，容易导致长任务陷入无限饥饿；而前沿的公平调度器（如 VTC、FairServe）则执着于“瞬时公平分配（Instantaneous Fair Sharing）”，强制每个活跃租户仅能使用平均切片资源（如 <span class="arithmatex">\(1/N\)</span> 的 KV Cache 显存配额）。这种细粒度切片使每个并行智能体内部的并发子请求被分散拉长，不仅没有提升显存流转效率，反而推迟了所有智能体的最终完成时间。作者敏锐指出，用户对公平性的核心诉求在于“宏观完成时延保障（Finish-time Fairness）”，而非微观时刻的均等切分。如果两个并发智能体在瞬时均分下分别需要耗时 <span class="arithmatex">\(T_1\)</span> 与 <span class="arithmatex">\(T_2\)</span>（<span class="arithmatex">\(T_1 &lt; T_2\)</span>）完成，系统若转而集中全部资源优先按公平完成顺序饱和服务智能体 1，则智能体 1 将大幅提前完成并尽早释放全部显存，智能体 2 随后获得全量资源运行且其最终完成时间并不慢于瞬时均分基线。<strong>核心 idea</strong>：将资源分配由被动的“瞬时均分”转变为“按理想公平完成时序进行选择性宠溺（Selective Pampering）”，以全量资源集中饱和依次推进各智能体，从而在不违背完成时限承诺的前提下最大化吞吐效率并消除显存浪费。</p>
+<h2 id="_3">方法详解<a class="headerlink" href="#_3" title="Permanent link">&para;</a></h2>
+<h3 id="_4">整体框架<a class="headerlink" href="#_4" title="Permanent link">&para;</a></h3>
+<p>Justitia 深度集成于主流推理引擎（vLLM）之上，整体调度管线由“轻量化开销预测器”、“显存为中心开销度量引擎”与“基于虚拟时间的 GPS 公平排队调度器”三大核心模块协同构成。当用户提交包含多并发子任务的智能体作业时，系统首先提取 Prompt 并利用针对该智能体类型微调的 4 层 MLP 快速预测其端到端显存时空开销；随后，系统依据全局虚拟时间（Virtual Time）计算该智能体在理想广义处理器共享（GPS）模型下的虚拟完成时间，并将其作为不可变的静态优先级插入就绪队列；在底层执行阶段，调度引擎遵循非抢占原则，按优先级将全量 KV Cache 显存饱和供给最高优先级的智能体并发执行。</p>
+<pre class="mermaid"><code>graph TD
+    classDef default fill:#f8fafc,stroke:#475569,stroke-width:1px;
+    classDef highlight fill:#eff6ff,stroke:#2563eb,stroke-width:2px;
+    classDef warn fill:#fef2f2,stroke:#dc2626,stroke-width:1.5px;
+
+    User[用户提交 Task-parallel LLM Agent&lt;br/&gt;多并发推理请求集] --&gt; TFIDF[TF-IDF 文本特征提取]
+    TFIDF --&gt; MLP[特定 Agent 4层 MLP 预测器&lt;br/&gt;输入大小自适应 / 推理延迟 ~2.16ms]
+
+    subgraph CostModel [以显存为中心的时空开销建模]
+        direction TB
+        MLP --&gt; KVMetric[KV Token-Time 度量计算&lt;br/&gt;$c = pd + d^2/2$]
+        KVMetric --&gt; TotalCost[累加各子任务计算总需求 $C_j = \sum c_k$]
+    end
+
+    subgraph Scheduler [基于虚拟时间的 GPS 公平调度核心]
+        direction TB
+        VClock[系统全局虚拟时钟 $V(t)$&lt;br/&gt;$\mathrm{d}V(t)/\mathrm{d}t = M / N_t$] --&gt; VFinish[计算一次性虚拟完成时间&lt;br/&gt;$\bar{f}_j = V(a_j) + C_j$]
+        TotalCost --&gt; VFinish
+        VFinish --&gt; PQueue[非抢占式优先级就绪队列&lt;br/&gt;按 $\bar{f}_j$ 升序排列 / 复杂度 $O(\log N_t)$]
+    end
+
+    PQueue --&gt; Engine[vLLM 推理执行引擎]
+    Engine --&gt; SatServ[选择性宠溺执行: 饱和分配全量显存 $M$]
+    SatServ --&gt; SwapChk{KV Cache 满?}
+    SwapChk -- 是 --&gt; SwappedQ[转移至 Swapped 优先队列&lt;br/&gt;暂停新任务接纳]
+    SwapChk -- 否 --&gt; Complete[智能体快速依序完成并释放显存]
+    SwappedQ --&gt; Engine
+
+    class MLP,VFinish,SatServ highlight;
+    class SwappedQ warn;</code></pre>
+<h3 id="_5">关键设计<a class="headerlink" href="#_5" title="Permanent link">&para;</a></h3>
+<p>Justitia 的核心突破体现在对传统网络调度理论的领域适配与底层显存特性的精准抽象，具体包含以下三项相互支撑的关键设计：</p>
+<p><strong>1. 显存为中心（Memory-Centric）的二维时空开销建模</strong><br />
+传统推理调度器（如 VTC）采用基于计算量的度量方式，简单将请求开销表示为 Prefill 与 Decode Token 的加权和（<span class="arithmatex">\(p + 2d\)</span>）。然而在现代 LLM 服务引擎中，吞吐瓶颈普遍在于 GPU 显存中的 KV Cache 空间而非算力瓶颈。在自回归解码阶段，序列长度随推理轮数单调递增，占用的 KV 块显存亦随时间持续累积。Justitia 将单条推理任务在空间与时间上的二维显存消耗抽象为 <strong>KV Token-Time</strong> 指标：
+$<span class="arithmatex">\(c = \sum_{i=1}^d (p + i) = pd + \frac{d^2}{2}\)</span>$
+其中 <span class="arithmatex">\(p\)</span> 为 Prefill 提示词长度，<span class="arithmatex">\(d\)</span> 为 Decode 生成长度。该公式揭示了生成长度 <span class="arithmatex">\(d\)</span> 对显存占用的二次方通胀效应（Quadratic Inflation）。整个智能体作业的总开销 <span class="arithmatex">\(C_j\)</span> 则是其所辖所有并行推理请求的 KV Token-Time 代数和：<span class="arithmatex">\(C_j = \sum_{k} c_k\)</span>。这种建模真实刻画了智能体霸占显存资源的总负荷。</p>
+<p><strong>2. 基于特定智能体先验与 TF-IDF 特征的超轻量 MLP 预测器</strong><br />
+为消除 <span class="arithmatex">\(S^3\)</span> 等基于重型语言模型（如 DistilBERT，66M 参数）做长度预测带来的巨大微调负担（~2 小时）与运行时显存及计算延迟（~55.7ms），Justitia 利用智能体内部工作流固有的结构稳定性（如事实核查 Agent 中的 query 生成步骤 prompt 长度严格集中在 360-380 tokens），为每类智能体维护一个专属的 4 层多层感知机（MLP）。输入端采用无深度语义开销的 TF-IDF 快速向量化，首层神经元数与智能体平均输入尺度成比例。针对每个智能体仅需 100 条历史样本即可在 1 分钟内完成轻量训练，单次前向预测延迟低至 2.16ms，相对预测误差（53.0%）远优于通用大模型预测器（452%）。</p>
+<p><strong>3. 基于虚拟时间（Virtual Time）的一次性 GPS 公平排队机制</strong><br />
+借鉴网络数据包调度中的广义处理器共享（GPS）与加权公平排队理论，系统维护一个全局虚拟时钟 <span class="arithmatex">\(V(t)\)</span>，其前进速率反映系统在当前活跃智能体数 <span class="arithmatex">\(N_t\)</span> 与总显存容量 <span class="arithmatex">\(M\)</span> 下的瞬时公平服务速率：
+$<span class="arithmatex">\(V(0) = 0, \quad \frac{\mathrm{d}}{\mathrm{d}t}V(t) = \frac{M}{N_t}\)</span>$
+当智能体 <span class="arithmatex">\(j\)</span> 在真实时刻 <span class="arithmatex">\(a_j\)</span> 抵达且预测开销为 <span class="arithmatex">\(C_j\)</span> 时，其虚拟完成时间直接计算为：
+$<span class="arithmatex">\(\bar{f}_j = V(a_j) + C_j\)</span>$
+得益于虚拟时间的自适应速率缩放特性，后续无论有多少新智能体到达或离开，活跃智能体之间的相对服务速率完全等同，因此 <span class="arithmatex">\(\bar{f}_j\)</span> 计算后<strong>终身无需更新重算</strong>，彻底消除了动态追踪公平份额的复杂模拟开销。入队选择算法时间复杂度仅为 <span class="arithmatex">\(O(\log N_t)\)</span>，状态刷新开销为 <span class="arithmatex">\(O(1)\)</span>。</p>
+<h3 id="_6">损失函数 / 训练策略<a class="headerlink" href="#_6" title="Permanent link">&para;</a></h3>
+<p>Justitia 的离线预测模型与在线调度策略采用分离协同机制：</p>
+<ol>
+<li>
+<p><strong>预测器目标函数与训练优化</strong><br />
+各专属 MLP 预测器以均方误差（MSE）为基础损失，并引入 <span class="arithmatex">\(L_2\)</span> 正则化惩罚项防止在小样本上发生过拟合：
+$<span class="arithmatex">\(\mathcal{L}_{\text{MLP}} = \frac{1}{|S|} \sum_{s \in S} \left( \hat{C}_s - C_s \right)^2 + \gamma \|\mathbf{W}\|_2^2\)</span>$
+其中 <span class="arithmatex">\(S\)</span> 为各智能体离线收集的 100 条验证样本集，<span class="arithmatex">\(\hat{C}_s\)</span> 与 <span class="arithmatex">\(C_s\)</span> 分别为预测与实测的端到端 KV Token-Time，<span class="arithmatex">\(\gamma\)</span> 为权重衰减超参数。优化器采用标准 Adam，在单个 V100 GPU 上约 1 分钟即可收敛。</p>
+</li>
+<li>
+<p><strong>最坏时延有界性理论保证（Bounded Delay Guarantee）</strong><br />
+由于生产系统必须遵循非抢占约束（正在执行的单个推理迭代不可中途剥夺，仅允许在推理完成间隙做智能体级切换），作者在数学上证明了“选择性宠溺”相对于理想连续切片 GPS 调度的最坏时延上界。设单次推理最大开销为 <span class="arithmatex">\(c_{\max}\)</span>，智能体全局最大总开销为 <span class="arithmatex">\(C_{\max}\)</span>，总显存块容量为 <span class="arithmatex">\(M\)</span>。对于任意智能体 <span class="arithmatex">\(j\)</span>，其实际完成时间 <span class="arithmatex">\(f_j\)</span> 与理想 GPS 完成时间 <span class="arithmatex">\(\bar{f}_j\)</span> 的偏离量严格满足常数界：
+$<span class="arithmatex">\(f_j - \bar{f}_j \leq 2c_{\max} + \frac{C_{\max}}{M}\)</span>$
+这从数学上彻底根除了长作业被新到短作业无限插队导致的饥饿问题。</p>
+</li>
+</ol>
+<h2 id="_7">实验关键数据<a class="headerlink" href="#_7" title="Permanent link">&para;</a></h2>
+<h3 id="_8">实验配置<a class="headerlink" href="#_8" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>测试环境与硬件平台</strong>: 单卡 A100-PCIe-40GB 部署 LLaMA-7B；4 卡 V100-PCIe-16GB 张量并行部署 LLaMA-13B；单卡 H800-PCIe-80GB 部署 Qwen2.5-32B。底层均基于 vLLM 改造集成。</li>
+<li><strong>工作负载套件</strong>: 覆盖 9 类代表性 Task-parallel LLM Agents 共 300 个异构实例（MapReduce 摘要 MRS、文档合并 DM、代码审查 CC、知识问答验证 KBQAV、公式验证 EV、事实核查 FV、ALFWorld 交互 ALFWI、规划执行 PE、自洽性推理 SC）。按耗时划分为小型（72%）、中型（26%）、大型（2%）。到达时间分布依据 Mooncake 真实生产集群日志重放，并测试 <span class="arithmatex">\(1\times, 2\times, 3\times\)</span> 三种到达强度窗口。</li>
+<li><strong>基线模型</strong>: vLLM（请求级 FCFS）、vLLM-SJF（DistilBERT 预测长度的最短作业优先）、Parrot（智能体级 FCFS）、VTC（智能体级瞬时公平分享）、SRJF（基于真实开销的最短剩余时间优先理想基线）。</li>
+</ul>
+<h3 id="_9">主要结果对比<a class="headerlink" href="#_9" title="Permanent link">&para;</a></h3>
+<p>在各主流模型底座与负载压力下，Justitia 展现出兼顾最高吞吐与严格完成时间公平性的优势。</p>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">调度策略 / 评估指标</th>
+<th style="text-align: center;">LLaMA-7B 平均 JCT (s)</th>
+<th style="text-align: center;">LLaMA-7B P90 JCT (s)</th>
+<th style="text-align: center;">Qwen2.5-32B 平均 JCT (s)</th>
+<th style="text-align: center;">平均完成公平比例 (<span class="arithmatex">\(\le 1.0\)</span> 占比)</th>
+<th style="text-align: center;">最坏情况相对时延恶化 (%)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><strong>vLLM (FCFS)</strong></td>
+<td style="text-align: center;">412.3</td>
+<td style="text-align: center;">890.1</td>
+<td style="text-align: center;">540.2</td>
+<td style="text-align: center;">45.2%</td>
+<td style="text-align: center;">+280.5%</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Parrot (Agent FCFS)</strong></td>
+<td style="text-align: center;">388.5</td>
+<td style="text-align: center;">812.4</td>
+<td style="text-align: center;">498.6</td>
+<td style="text-align: center;">51.0%</td>
+<td style="text-align: center;">+210.4%</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>VTC (Fair Sharing)</strong></td>
+<td style="text-align: center;">355.6</td>
+<td style="text-align: center;">760.3</td>
+<td style="text-align: center;">465.1</td>
+<td style="text-align: center;">100.0% (基准)</td>
+<td style="text-align: center;">0.0% (基准)</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>vLLM-SJF</strong></td>
+<td style="text-align: center;">215.4</td>
+<td style="text-align: center;">985.0</td>
+<td style="text-align: center;">290.4</td>
+<td style="text-align: center;">68.3%</td>
+<td style="text-align: center;">&gt; +500% (严重饥饿)</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>SRJF (理想最短作业)</strong></td>
+<td style="text-align: center;">148.2</td>
+<td style="text-align: center;">410.5</td>
+<td style="text-align: center;">192.1</td>
+<td style="text-align: center;">89.5%</td>
+<td style="text-align: center;"><span class="arithmatex">\(\infty\)</span> (长作业饥饿)</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Justitia (本文方案)</strong></td>
+<td style="text-align: center;"><strong>151.1</strong></td>
+<td style="text-align: center;"><strong>422.3</strong></td>
+<td style="text-align: center;"><strong>198.5</strong></td>
+<td style="text-align: center;"><strong>92.0%</strong></td>
+<td style="text-align: center;"><strong>+26.0% (严格有界)</strong></td>
+</tr>
+</tbody>
+</table>
+<p><em>注：平均完成公平比例以 VTC 为基准定义，比例 <span class="arithmatex">\(\le 1.0\)</span> 代表该智能体完成速度快于或等于瞬时公平调度器。</em></p>
+<h3 id="_10">消融实验与微基准测试<a class="headerlink" href="#_10" title="Permanent link">&para;</a></h3>
+<p>作者针对核心组件必要性（显存建模 vs 算力建模、MLP vs DistilBERT）、预测鲁棒性以及大作业抗饥饿能力进行了深入消融实验。</p>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">开销预测方法 / 变体</th>
+<th style="text-align: center;">相对预测误差 (%)</th>
+<th style="text-align: center;">单次推理开销 (ms)</th>
+<th style="text-align: center;">模型训练耗时</th>
+<th style="text-align: center;">平均 JCT (s)</th>
+<th style="text-align: center;">算力建模退化 / 饥饿表现</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><strong>Justitia/C (算力模型 <span class="arithmatex">\(p+2d\)</span>)</strong></td>
+<td style="text-align: center;">58.2%</td>
+<td style="text-align: center;">2.16 ms</td>
+<td style="text-align: center;">~1 min</td>
+<td style="text-align: center;">215.0 s</td>
+<td style="text-align: center;">相比完整版退化达 <strong>42.3%</strong></td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Justitia-S3 (DistilBERT 预测)</strong></td>
+<td style="text-align: center;">452.0%</td>
+<td style="text-align: center;">55.70 ms</td>
+<td style="text-align: center;">~2 hours</td>
+<td style="text-align: center;">366.7 s</td>
+<td style="text-align: center;">预测高延迟导致调度阻塞</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>SRJF (抗饥饿微基准)</strong></td>
+<td style="text-align: center;">-</td>
+<td style="text-align: center;">-</td>
+<td style="text-align: center;">-</td>
+<td style="text-align: center;">随小作业数线性飙升</td>
+<td style="text-align: center;">大作业陷入无限推迟</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Justitia (完整版)</strong></td>
+<td style="text-align: center;"><strong>53.0%</strong></td>
+<td style="text-align: center;"><strong>2.16 ms</strong></td>
+<td style="text-align: center;"><strong>~1 min</strong></td>
+<td style="text-align: center;"><strong>151.1 s</strong></td>
+<td style="text-align: center;"><strong>大作业时延严格保持平坦常数界</strong></td>
+</tr>
+</tbody>
+</table>
+<p>在预测误差鲁棒性测试中，当对 Ground-Truth 开销施加放大因子 <span class="arithmatex">\(\lambda \in [1/\lambda, \lambda]\)</span> 的随机扰动时，在 <span class="arithmatex">\(\lambda = 3\)</span> 的极大噪声下，Justitia 的平均 JCT 仅从 151.1s 轻微上升至 165.5s（仅劣化 9.5%）；系统调度开销在各种高频到达率下始终压制在 10ms 以内。</p>
+<h2 id="_11">亮点与洞察<a class="headerlink" href="#_11" title="Permanent link">&para;</a></h2>
+<ul>
+<li><strong>范式颠覆（瞬时公平 <span class="arithmatex">\(\to\)</span> 完成时延公平）</strong>：深刻揭示了多租户 LLM 智能体服务中“切片式瞬时均分”造成全员拖延的隐蔽弊端，提出以饱和执行换取早期显存释放的“选择性宠溺”思想，实现了效率与公平的双赢。</li>
+<li><strong>开销视角的本质还原（算力 <span class="arithmatex">\(\to\)</span> 显存时空面积）</strong>：摒弃粗糙的 Token 线性加权，准确抓住自回归生成中 KV Cache 显存占用随时间膨胀的二次方物理本质，建立了准确的 <span class="arithmatex">\(pd + d^2/2\)</span> 时空几何度量。</li>
+<li><strong>跨领域机制迁移（网络排队 GPS <span class="arithmatex">\(\to\)</span> LLM 智能体调度）</strong>：巧妙将分布式网络交换机中的虚拟时间加权公平排队机制映射到大模型显存调度中，消除了动态模拟未来到达的复杂重算，使得静态优先级决策复杂度收敛至 <span class="arithmatex">\(O(\log N_t)\)</span>。</li>
+<li><strong>完备的理论安全网</strong>：给出了非抢占式执行约束下偏离理想公平完成时间的严格数学上界（<span class="arithmatex">\(2c_{\max} + C_{\max}/M\)</span>），彻底杜绝了传统启发式 SJF 策略导致长作业无限饥饿的工业顽疾。</li>
+</ul>
+<h2 id="_12">局限性 / 可改进方向<a class="headerlink" href="#_12" title="Permanent link">&para;</a></h2>
+<ul>
+<li><strong>前置智能体类别强假设</strong>：当前方法高度依赖智能体类型标签以路由至对应的专用 MLP，对于用户自定义、结构动态可变的 Arbitrary DAG 复杂复合智能体，单靠 TF-IDF 与静态 MLP 较难快速提取拓扑特征。</li>
+<li><strong>单节点显存调度视角</strong>：当前评估主要基于单机单卡或单机多卡张量并行（TP），尚未拓展至大规模跨节点分离架构（如 Prefill/Decode 物理节点解耦部署，如 Mooncake 或 DistServe 架构）下的全局显存池化协同。</li>
+<li><strong>非抢占粒度限制</strong>：虽然推理级非抢占避免了高昂的 KV Cache 频繁内存置换（Swap 开销），但在极端长序列（如 32k+ 上下文）并发涌入时，<span class="arithmatex">\(c_{\max}\)</span> 绝对值变大，理论延迟上界亦会随之放宽。</li>
+</ul>
+<h2 id="_13">相关工作与启发<a class="headerlink" href="#_13" title="Permanent link">&para;</a></h2>
+<ul>
+<li><strong>LLM 推理服务引擎与调度</strong>：vLLM（PagedAttention 解决显存碎片）、SGLang（RadixAttention 缓存复用）、FastServe（MLFQ 抢占式调度）主要聚焦于单次请求的算力与显存优化；Parrot 与 Ayo 则从语义变量或图执行层面引入智能体支持，但调度策略仍停留在基础 FCFS。</li>
+<li><strong>大模型多租户公平服务</strong>：VTC 与 FairServe 开创性地将网络公平排队引入 Token 服务，但停留在瞬时资源份额分割，忽视了任务并行型工作流的端到端 JCT 瓶颈。</li>
+<li><strong>跨领域启发</strong>：Justitia 表明，传统体系结构与计算机网络中历经几十年沉淀的经典排队与 QoS 控制理论（如 Demers 和 Parekh 的 GPS/WFQ），在换用现代大模型显存时空特征重新诠释后，依然蕴藏着解决前沿 AI 系统复杂瓶颈的巨大威力。</li>
+</ul>
+<h2 id="_14">评分<a class="headerlink" href="#_14" title="Permanent link">&para;</a></h2>
+<ul>
+<li>新颖性: 4.5 / 5.0（将网络 GPS 虚拟时间与选择性宠溺引入任务并行 LLM 智能体调度，构思精巧且切中痛点）</li>
+<li>实验充分度: 4.5 / 5.0（涵盖 300 种涵盖 9 大类真实 Agent 负载、3 种主流开源模型底座，对比详实且含深度的抗饥饿与鲁棒性微基准）</li>
+<li>写作质量: 4.5 / 5.0（问题阐述深入浅出，动机图与数学推导严密清晰）</li>
+<li>价值: 4.5 / 5.0（直接解决企业级私有云与公共 API 服务中复杂智能体并发阻塞与算力浪费问题，系统落盘价值高）</li>
+</ul>
+<!-- RELATED:START -->
+
+<div class="related-papers">
+<h2 id="_15">相关论文<a class="headerlink" href="#_15" title="Permanent link">&para;</a></h2>
+<ul>
+<li><a href="https://papernotes.org/ICLR2026/llm_agent/kvcomm_enabling_efficient_llm_communication_through_selective_kv_sharing/">[ICLR 2026] KVComm: Enabling Efficient LLM Communication through Selective KV Sharing</a></li>
+<li><a href="../../../AAAI2026/llm_agent/cook_and_clean_together_teaching_embodied_agents_for_paralle/">[AAAI 2026] Cook and Clean Together: Teaching Embodied Agents for Parallel Task Execution</a></li>
+<li><a href="../memory_r2_fair_credit_assignment_for_long_horizon_memory_augmented_llm_agen/">[NeurIPS 2026] Memory-R2: Fair Credit Assignment for Long-Horizon Memory-Augmented LLM Agents</a></li>
+<li><a href="https://papernotes.org/NeurIPS2026/llm_agent/selective_critique_for_cost_aware_llm_agents_in_long_horizon_decision_making/">[NeurIPS 2026] Selective Critique for Cost-Aware LLM Agents in Long-Horizon Decision Making</a></li>
+<li><a href="https://papernotes.org/NeurIPS2026/llm_agent/learning_cli_agents_with_structured_action_credit_under_selective_observati/">[NeurIPS 2026] Learning CLI Agents with Structured Action Credit under Selective Observation</a></li>
+</ul>
+</div>
+<!-- RELATED:END -->
+
+
+
+
+
+
+
+  
+  
+
+
+
+
+
+
+                
+
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  回到页面顶部
+</button>
+        
+      </main>
+      
+        
+<footer class="md-footer" data-nosnippet>
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      
+<div class="md-copyright personal-attribution">
+  
+  <div class="personal-attribution__original">✨本站笔记由 AI 辅助生成，仅供学术参考，如有错误欢迎指正</div>
+  
+  <div class="personal-attribution__row">
+    <span class="personal-attribution__label">内容来源</span>
+    <span>基于 <a href="https://github.com/zhaoyang97/Paper-Notes">Paper-Notes · zhaoyang97</a></span>
+    <span class="personal-attribution__divider" aria-hidden="true">·</span>
+    <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/">CC BY-NC-SA 4.0</a>
+    <span class="personal-attribution__divider" aria-hidden="true">·</span>
+    <a href="../../../MyNotes/about/">版权与来源说明</a>
+  </div>
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+      <div class="md-progress" data-md-component="progress" role="progressbar"></div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "../../..", "features": ["navigation.instant", "navigation.instant.progress", "navigation.tabs", "navigation.sections", "navigation.indexes", "navigation.top", "navigation.prune", "content.code.copy", "toc.follow"], "search": "../../../assets/javascripts/workers/search.2c215733.min.js", "tags": null, "translations": {"clipboard.copied": "\u5df2\u590d\u5236", "clipboard.copy": "\u590d\u5236", "search.result.more.one": "\u5728\u8be5\u9875\u4e0a\u8fd8\u6709 1 \u4e2a\u7b26\u5408\u6761\u4ef6\u7684\u7ed3\u679c", "search.result.more.other": "\u5728\u8be5\u9875\u4e0a\u8fd8\u6709 # \u4e2a\u7b26\u5408\u6761\u4ef6\u7684\u7ed3\u679c", "search.result.none": "\u6ca1\u6709\u627e\u5230\u7b26\u5408\u6761\u4ef6\u7684\u7ed3\u679c", "search.result.one": "\u627e\u5230 1 \u4e2a\u7b26\u5408\u6761\u4ef6\u7684\u7ed3\u679c", "search.result.other": "# \u4e2a\u7b26\u5408\u6761\u4ef6\u7684\u7ed3\u679c", "search.result.placeholder": "\u952e\u5165\u4ee5\u5f00\u59cb\u641c\u7d22", "search.result.term.missing": "\u7f3a\u5c11", "select.version": "\u9009\u62e9\u5f53\u524d\u7248\u672c"}, "version": null}</script>
+    
+    
+
+      <script src="../../../assets/javascripts/bundle.d7400e89.min.js"></script>
+      
+        <script src="../../../javascripts/title-link.js"></script>
+      
+        <script src="../../../javascripts/mathjax.js"></script>
+      
+        <script src="https://unpkg.com/mathjax@3.2.2/es5/tex-mml-chtml.js"></script>
+      
+        <script src="../../../javascripts/search-page.js"></script>
+      
+    
+
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/mathjax/3.2.2/es5/tex-mml-chtml.min.js"></script>
+
+
+  </body>
+</html>

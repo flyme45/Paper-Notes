@@ -1,0 +1,5587 @@
+
+<!doctype html>
+<html lang="zh" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="[EMNLP 2026][模型压缩][大语言模型推理] 针对长文本推理中跨请求 KV Cache 重用因位置错位与注意力缺失导致的性能衰退，提出基于浅层 Query 注意力引导重计算的 $A^3$ 融合算法，在保持 2 倍首字延迟加速的同时实现近乎无损的任务准确率。 大语言模型在多轮对话、长文档问答以及检索增强生成（RAG）…">
+      
+      
+      
+        <link rel="canonical" href="https://flyme45.github.io/Paper-Notes/EMNLP2026/model_compression/a_3_attention_aware_accurate_kv_cache_fusion_for_fast_large_language_model_servi/">
+      
+      
+        <link rel="prev" href="../scaling_laws_for_mixed_quantization/">
+      
+      
+        <link rel="next" href="../kv_admission_learning_what_to_write_for_efficient_llm_kv_cache_co/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../../../assets/favicon.svg">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.7.7">
+    
+    
+
+  <title>[论文解读] A^3: Attention-Aware Accurate KV Cache Fusion for Fast Large Language Model Serving</title>
+
+    
+      <link rel="stylesheet" href="../../../assets/stylesheets/main.ec1eaa64.min.css">
+      
+        
+        <link rel="stylesheet" href="../../../assets/stylesheets/palette.ab4e12ef.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+    
+    
+      <link rel="stylesheet" href="../../../stylesheets/personal-attribution.css">
+    
+      <link rel="stylesheet" href="../../../stylesheets/extra.css">
+    
+    <script>__md_scope=new URL("../../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+
+<meta name="msvalidate.01" content="114D58B390D11BE882DB17E9BF9BF2F2" />
+
+
+
+
+<script data-site-url="https://flyme45.github.io/Paper-Notes/"
+        data-analytics-token="addbd9c7107a490092d47711a630688f">
+(function() {
+  var analyticsConfig = document.currentScript.dataset;
+  var canonicalHost = new URL(analyticsConfig.siteUrl).hostname;
+  if (window.location.hostname !== canonicalHost) return;
+
+  var beacon = document.createElement('script');
+  beacon.src = 'https://static.cloudflareinsights.com/beacon.min.js';
+  beacon.dataset.cfBeacon = JSON.stringify({
+    token: analyticsConfig.analyticsToken
+  });
+  document.head.appendChild(beacon);
+})();
+</script>
+
+
+
+<meta name="robots" content="index,follow,max-snippet:180,max-image-preview:large" />
+<meta name="googlebot" content="index,follow,max-snippet:180,max-image-preview:large" />
+
+
+<script>
+(function() {
+  function markChromeNoSnippet() {
+    var selectors = [
+      '.md-header', '.md-tabs', '.md-sidebar', '.md-search',
+      '.md-footer', '.md-source', '.md-top'
+    ];
+    selectors.forEach(function(selector) {
+      document.querySelectorAll(selector).forEach(function(node) {
+        node.setAttribute('data-nosnippet', '');
+      });
+    });
+  }
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', markChromeNoSnippet);
+  } else {
+    markChromeNoSnippet();
+  }
+})();
+</script>
+
+
+
+
+<link rel="alternate" hreflang="zh-CN" href="https://papernotes.org/EMNLP2026/model_compression/a_3_attention_aware_accurate_kv_cache_fusion_for_fast_large_language_model_servi/" />
+<link rel="alternate" hreflang="en" href="https://en.papernotes.org/EMNLP2026/model_compression/a_3_attention_aware_accurate_kv_cache_fusion_for_fast_large_language_model_servi/" />
+<link rel="alternate" hreflang="x-default" href="https://papernotes.org/EMNLP2026/model_compression/a_3_attention_aware_accurate_kv_cache_fusion_for_fast_large_language_model_servi/" />
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<meta name="keywords" content="EMNLP 2026, 模型压缩, 大语言模型推理, KV Cache 重用, 跨请求融合, 注意力恢复, Token 驱逐" />
+
+
+<meta property="article:tag" content="EMNLP 2026" />
+
+<meta property="article:tag" content="模型压缩" />
+
+<meta property="article:tag" content="大语言模型推理" />
+
+<meta property="article:tag" content="KV Cache 重用" />
+
+<meta property="article:tag" content="跨请求融合" />
+
+<meta property="article:tag" content="注意力恢复" />
+
+<meta property="article:tag" content="Token 驱逐" />
+
+
+
+
+<!-- OpenGraph & Twitter Card -->
+<meta property="og:site_name" content="📚 AI Paper Notes" />
+<meta property="og:type" content="article" />
+<meta property="og:url" content="https://flyme45.github.io/Paper-Notes/EMNLP2026/model_compression/a_3_attention_aware_accurate_kv_cache_fusion_for_fast_large_language_model_servi/" />
+<meta property="og:title" content="[论文解读] A^3: Attention-Aware Accurate KV Cache Fusion for Fast Large Language Model Serving" />
+<meta property="og:description" content="[EMNLP 2026][模型压缩][大语言模型推理] 针对长文本推理中跨请求 KV Cache 重用因位置错位与注意力缺失导致的性能衰退，提出基于浅层 Query 注意力引导重计算的 $A^3$ 融合算法，在保持 2 倍首字延迟加速的同时实现近乎无损的任务准确率。 大语言模型在多轮对话、长文档问答以及检索增强生成（RAG）…" />
+<meta name="twitter:card" content="summary" />
+<meta name="twitter:title" content="[论文解读] A^3: Attention-Aware Accurate KV Cache Fusion for Fast Large Language Model Serving" />
+<meta name="twitter:description" content="[EMNLP 2026][模型压缩][大语言模型推理] 针对长文本推理中跨请求 KV Cache 重用因位置错位与注意力缺失导致的性能衰退，提出基于浅层 Query 注意力引导重计算的 $A^3$ 融合算法，在保持 2 倍首字延迟加速的同时实现近乎无损的任务准确率。 大语言模型在多轮对话、长文档问答以及检索增强生成（RAG）…" />
+
+
+<!-- JSON-LD: Organization (site-wide entity; referenced by @id elsewhere) -->
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "Organization",
+  "@id": "https://papernotes.org/#organization",
+  "name": "AI Paper Notes",
+  "alternateName": "论文笔记",
+  "url": "https://papernotes.org/",
+  "sameAs": [
+    "https://github.com/zhaoyang97/Paper-Notes",
+    "https://en.papernotes.org/"
+  ]
+}
+</script>
+
+<!-- JSON-LD: ScholarlyArticle (paper page) -->
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "ScholarlyArticle",
+  "name": "[\u8bba\u6587\u89e3\u8bfb] A^3: Attention-Aware Accurate KV Cache Fusion for Fast Large Language Model Serving",
+  "headline": "[\u8bba\u6587\u89e3\u8bfb] A^3: Attention-Aware Accurate KV Cache Fusion for Fast Large Language Model Serving",
+  "description": "[EMNLP 2026][\u6a21\u578b\u538b\u7f29][\u5927\u8bed\u8a00\u6a21\u578b\u63a8\u7406] \u9488\u5bf9\u957f\u6587\u672c\u63a8\u7406\u4e2d\u8de8\u8bf7\u6c42 KV Cache \u91cd\u7528\u56e0\u4f4d\u7f6e\u9519\u4f4d\u4e0e\u6ce8\u610f\u529b\u7f3a\u5931\u5bfc\u81f4\u7684\u6027\u80fd\u8870\u9000\uff0c\u63d0\u51fa\u57fa\u4e8e\u6d45\u5c42 Query \u6ce8\u610f\u529b\u5f15\u5bfc\u91cd\u8ba1\u7b97\u7684 $A^3$ \u878d\u5408\u7b97\u6cd5\uff0c\u5728\u4fdd\u6301 2 \u500d\u9996\u5b57\u5ef6\u8fdf\u52a0\u901f\u7684\u540c\u65f6\u5b9e\u73b0\u8fd1\u4e4e\u65e0\u635f\u7684\u4efb\u52a1\u51c6\u786e\u7387\u3002 \u5927\u8bed\u8a00\u6a21\u578b\u5728\u591a\u8f6e\u5bf9\u8bdd\u3001\u957f\u6587\u6863\u95ee\u7b54\u4ee5\u53ca\u68c0\u7d22\u589e\u5f3a\u751f\u6210\uff08RAG\uff09\u2026",
+  "url": "https://flyme45.github.io/Paper-Notes/EMNLP2026/model_compression/a_3_attention_aware_accurate_kv_cache_fusion_for_fast_large_language_model_servi/",
+  "mainEntityOfPage": "https://flyme45.github.io/Paper-Notes/EMNLP2026/model_compression/a_3_attention_aware_accurate_kv_cache_fusion_for_fast_large_language_model_servi/",
+  "inLanguage": "zh-CN",
+  "isAccessibleForFree": true,
+  "learningResourceType": "AI paper note",
+  "genre": "论文解读",
+  
+  "keywords": "EMNLP 2026, \u6a21\u578b\u538b\u7f29, \u5927\u8bed\u8a00\u6a21\u578b\u63a8\u7406, KV Cache \u91cd\u7528, \u8de8\u8bf7\u6c42\u878d\u5408, \u6ce8\u610f\u529b\u6062\u590d, Token \u9a71\u9010",
+  "about": [
+    { "@type": "Thing", "name": "EMNLP 2026" },
+    { "@type": "Thing", "name": "\u6a21\u578b\u538b\u7f29" },
+    { "@type": "Thing", "name": "\u5927\u8bed\u8a00\u6a21\u578b\u63a8\u7406" },
+    { "@type": "Thing", "name": "KV Cache \u91cd\u7528" },
+    { "@type": "Thing", "name": "\u8de8\u8bf7\u6c42\u878d\u5408" },
+    { "@type": "Thing", "name": "\u6ce8\u610f\u529b\u6062\u590d" },
+    { "@type": "Thing", "name": "Token \u9a71\u9010" }
+  ],
+  
+  "datePublished": "2026-12-24",
+  "dateModified": "2026-12-24",
+  "author": { "@id": "https://papernotes.org/#organization" },
+  "publisher": { "@id": "https://papernotes.org/#organization" }
+}
+</script>
+
+
+<!-- JSON-LD: BreadcrumbList -->
+
+
+
+
+
+
+
+
+
+
+  
+  
+    
+    
+      
+    
+  
+
+  
+  
+    
+    
+      
+    
+  
+
+  
+  
+    
+    
+  
+
+
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "BreadcrumbList",
+  "itemListElement": [
+    {
+      "@type": "ListItem",
+      "position": 1,
+      "name": "AI Paper Notes",
+      "item": "https://flyme45.github.io/Paper-Notes/"
+    },
+    {
+      "@type": "ListItem",
+      "position": 2,
+      "name": "\ud83d\udcac EMNLP2026",
+      "item": "https://flyme45.github.io/Paper-Notes/EMNLP2026/"
+    },
+    {
+      "@type": "ListItem",
+      "position": 3,
+      "name": "\u5f3a\u5316\u5b66\u4e60\u3001\u538b\u7f29\u4e0e\u7406\u8bba (14)",
+      "item": "https://flyme45.github.io/Paper-Notes/EMNLP2026/model_compression/"
+    },
+    {
+      "@type": "ListItem",
+      "position": 4,
+      "name": "A^3: Attention-Aware Accurate KV Cache Fusion for Fast Large Language Model Serving",
+      "item": "https://flyme45.github.io/Paper-Notes/EMNLP2026/model_compression/a_3_attention_aware_accurate_kv_cache_fusion_for_fast_large_language_model_servi/"
+    }
+  ]
+}
+</script>
+
+
+
+<script>
+(function() {
+  "use strict";
+  var entities = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", "#39": "'" };
+
+  // The index stores HTML-escaped titles; readers usually paste plain text.
+  function titleKey(value) {
+    return value.replace(/&(amp|lt|gt|quot|apos|#39);/g, function(_, entity) {
+      return entities[entity];
+    }).normalize("NFKC").toLowerCase()
+      .replace(/^\s*\[(?:论文解读|paper note)\]\s*/, "")
+      .replace(/[\u00ad\u200b-\u200d\ufeff]/g, "")
+      .replace(/[\p{P}\s]+/gu, " ").trim();
+  }
+
+  var distinctionKeys = new Set([
+    "oral", "spotlight", "highlight", "sac-highlight", "best-paper",
+    "best-student-paper", "best-paper-runner-up", "best-social-impact-paper",
+    "best-resource-paper", "best-theme-paper", "honorable-mention", "outstanding-paper"
+  ]);
+
+  function distinctionKey(query) {
+    var key = titleKey(query).replace(/ /g, "-");
+    if (key === "honourable-mention") key = "honorable-mention";
+    return distinctionKeys.has(key) ? key : "";
+  }
+
+  window.__pnSearchTitle = { key: titleKey, distinction: distinctionKey };
+})();
+</script>
+
+<script>
+(function() {
+  // ── Bilingual query expansion mapping (中↔英) ──
+  var P = [
+    "上下文学习|in-context learning","持续学习|continual learning","课程学习|curriculum learning",
+    "小样本学习|few-shot learning","零样本|zero-shot","元学习|meta-learning",
+    "模仿学习|imitation learning","主动学习|active learning","自监督学习|self-supervised learning",
+    "多任务学习|multi-task learning","迁移学习|transfer learning","强化学习|reinforcement learning",
+    "对比学习|contrastive learning","知识蒸馏|knowledge distillation","联邦学习|federated learning",
+    "微调|fine-tuning","预训练|pre-training","指令微调|instruction tuning",
+    "合成数据|synthetic data","数据增强|data augmentation",
+    "推理|reasoning","空间推理|spatial reasoning","视觉推理|visual reasoning",
+    "幻觉|hallucination","越狱攻击|jailbreak","对齐|alignment","奖励模型|reward model",
+    "偏好优化|preference optimization","推测解码|speculative decoding","长上下文|long context",
+    "知识编辑|knowledge editing","知识图谱|knowledge graph","代码生成|code generation",
+    "多智能体|multi-agent","具身智能|embodied ai","视觉定位|visual grounding",
+    "文生图|text-to-image","视频生成|video generation","新视角合成|novel view synthesis",
+    "运动生成|motion generation","鲁棒性|robustness","对抗攻击|adversarial attack",
+    "差分隐私|differential privacy","可解释性|interpretability","泛化|generalization",
+    "不确定性|uncertainty","异常检测|anomaly detection","因果推理|causal inference",
+    "基础模型|foundation model","世界模型|world model","扩散模型|diffusion model",
+    "目标检测|object detection","语义分割|semantic segmentation","实例分割|instance segmentation",
+    "图像分割|image segmentation","点云|point cloud","深度估计|depth estimation",
+    "光流|optical flow","姿态估计|pose estimation","图像复原|image restoration",
+    "图像生成|image generation","图像编辑|image editing","超分辨率|super-resolution",
+    "视频理解|video understanding","动作识别|action recognition","视觉问答|visual question answering",
+    "文生视频|text-to-video","语音识别|speech recognition","自动驾驶|autonomous driving",
+    "遥感|remote sensing","医学影像|medical imaging","模型压缩|model compression",
+    "量化|quantization","多模态|multi-modal","跨模态|cross-modal",
+    "图神经网络|graph neural network","注意力机制|attention mechanism",
+    "域适应|domain adaptation","领域泛化|domain generalization","分布外|out-of-distribution",
+    "开放词汇|open-vocabulary","人脸识别|face recognition","机器翻译|machine translation",
+    "情感分析|sentiment analysis","文档理解|document understanding","问答|question answering",
+    "轨迹预测|trajectory prediction","图像修复|image inpainting","去噪|denoising",
+    "模型剪枝|model pruning","参数高效微调|parameter-efficient fine-tuning",
+    "灾难性遗忘|catastrophic forgetting","3D目标检测|3d object detection",
+  ];
+  var M = {};
+  P.forEach(function(p) { var s = p.split('|'); M[s[0]] = s[1]; M[s[1]] = s[0]; });
+
+  function expand(q) {
+    var ql = q.toLowerCase().trim();
+    if (M[ql]) return q + ' ' + M[ql];
+    var extra = [], seen = {};
+    for (var t in M) {
+      if (ql.indexOf(t) !== -1 && !seen[M[t]]) { seen[M[t]] = true; extra.push(M[t]); }
+    }
+    return extra.length ? q + ' ' + extra.join(' ') : q;
+  }
+  window.__pnExpand = expand;
+})();
+</script>
+
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="custom" data-md-color-accent="deep-purple">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#a3-attention-aware-accurate-kv-cache-fusion-for-fast-large-language-model-serving" class="md-skip">
+          跳转至
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      
+
+
+<header class="md-header" data-md-component="header" data-nosnippet>
+  <nav class="md-header__inner md-grid" aria-label="页眉">
+    <a href="../../.." title="📚 AI Paper Notes" class="md-header__button md-logo" aria-label="📚 AI Paper Notes" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 21.5c-1.35-.85-3.8-1.5-5.5-1.5-1.65 0-3.35.3-4.75 1.05-.1.05-.15.05-.25.05-.25 0-.5-.25-.5-.5V6c.6-.45 1.25-.75 2-1 1.11-.35 2.33-.5 3.5-.5 1.95 0 4.05.4 5.5 1.5 1.45-1.1 3.55-1.5 5.5-1.5 1.17 0 2.39.15 3.5.5.75.25 1.4.55 2 1v14.6c0 .25-.25.5-.5.5-.1 0-.15 0-.25-.05-1.4-.75-3.1-1.05-4.75-1.05-1.7 0-4.15.65-5.5 1.5M12 8v11.5c1.35-.85 3.8-1.5 5.5-1.5 1.2 0 2.4.15 3.5.5V7c-1.1-.35-2.3-.5-3.5-.5-1.7 0-4.15.65-5.5 1.5m1 3.5c1.11-.68 2.6-1 4.5-1 .91 0 1.76.09 2.5.28V9.23c-.87-.15-1.71-.23-2.5-.23q-2.655 0-4.5.84zm4.5.17c-1.71 0-3.21.26-4.5.79v1.69c1.11-.65 2.6-.99 4.5-.99 1.04 0 1.88.08 2.5.24v-1.5c-.87-.16-1.71-.23-2.5-.23m2.5 2.9c-.87-.16-1.71-.24-2.5-.24-1.83 0-3.33.27-4.5.8v1.69c1.11-.66 2.6-.99 4.5-.99 1.04 0 1.88.08 2.5.24z"/></svg>
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            📚 AI Paper Notes
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              [论文解读] A^3: Attention-Aware Accurate KV Cache Fusion for Fast Large Language Model Serving
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: light)" data-md-color-scheme="default" data-md-color-primary="custom" data-md-color-accent="deep-purple"  aria-label="切换暗色模式"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="切换暗色模式" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 7a5 5 0 0 1 5 5 5 5 0 0 1-5 5 5 5 0 0 1-5-5 5 5 0 0 1 5-5m0 2a3 3 0 0 0-3 3 3 3 0 0 0 3 3 3 3 0 0 0 3-3 3 3 0 0 0-3-3m0-7 2.39 3.42C13.65 5.15 12.84 5 12 5s-1.65.15-2.39.42zM3.34 7l4.16-.35A7.2 7.2 0 0 0 5.94 8.5c-.44.74-.69 1.5-.83 2.29zm.02 10 1.76-3.77a7.131 7.131 0 0 0 2.38 4.14zM20.65 7l-1.77 3.79a7.02 7.02 0 0 0-2.38-4.15zm-.01 10-4.14.36c.59-.51 1.12-1.14 1.54-1.86.42-.73.69-1.5.83-2.29zM12 22l-2.41-3.44c.74.27 1.55.44 2.41.44.82 0 1.63-.17 2.37-.44z"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: dark)" data-md-color-scheme="slate" data-md-color-primary="indigo" data-md-color-accent="deep-purple"  aria-label="切换亮色模式"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="切换亮色模式" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="m17.75 4.09-2.53 1.94.91 3.06-2.63-1.81-2.63 1.81.91-3.06-2.53-1.94L12.44 4l1.06-3 1.06 3zm3.5 6.91-1.64 1.25.59 1.98-1.7-1.17-1.7 1.17.59-1.98L15.75 11l2.06-.05L18.5 9l.69 1.95zm-2.28 4.95c.83-.08 1.72 1.1 1.19 1.85-.32.45-.66.87-1.08 1.27C15.17 23 8.84 23 4.94 19.07c-3.91-3.9-3.91-10.24 0-14.14.4-.4.82-.76 1.27-1.08.75-.53 1.93.36 1.85 1.19-.27 2.86.69 5.83 2.89 8.02a9.96 9.96 0 0 0 8.02 2.89m-1.64 2.02a12.08 12.08 0 0 1-7.8-3.47c-2.17-2.19-3.33-5-3.49-7.82-2.81 3.14-2.7 7.96.31 10.98 3.02 3.01 7.84 3.12 10.98.31"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    <a class="md-header__button md-icon pn-header-search" href="../../../search/" aria-label="搜论文" title="搜论文 (按 / 快捷搜索)">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+      <span class="pn-header-search__label">搜论文</span>
+      <kbd class="pn-header-search__kbd" aria-hidden="true">/</kbd>
+    </a>
+    
+      <div class="md-header__source">
+        <a href="https://github.com/zhaoyang97/Paper-Notes" title="前往仓库" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    Star on GitHub
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+            
+
+<nav class="md-tabs" aria-label="标签" data-md-component="tabs" data-nosnippet>
+  <div class="md-grid">
+    <ul class="md-tabs__list">
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../../.." class="md-tabs__link">
+        
+  
+  
+    
+  
+  🏠 首页
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../ICLR2027/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  🔬 ICLR2027
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../AAAI2027/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  🤖 AAAI2027
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../NeurIPS2026/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  🧠 NeurIPS2026
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+    
+  
+  
+    
+    
+      <li class="md-tabs__item md-tabs__item--active">
+        <a href="../../" class="md-tabs__link">
+          
+  
+  
+    
+  
+  💬 EMNLP2026
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../ECCV2026/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  🎞️ ECCV2026
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../CVPR2026/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  📷 CVPR2026
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../ICLR2026/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  🔬 ICLR2026
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../ACL2026/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  💬 ACL2026
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../ICML2026/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  🧪 ICML2026
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../AAAI2026/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  🤖 AAAI2026
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../NeurIPS2025/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  🧠 NeurIPS2025
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../ICCV2025/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  📹 ICCV2025
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../ICML2025/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  🧪 ICML2025
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../ACL2025/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  💬 ACL2025
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../CVPR2025/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  📷 CVPR2025
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../ECCV2024/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  🎞️ ECCV2024
+
+        </a>
+      </li>
+    
+  
+
+      
+    </ul>
+  </div>
+</nav>
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+  
+    
+    
+    <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" data-nosnippet >
+      <div class="md-sidebar__scrollwrap">
+        <div class="md-sidebar__inner">
+          
+
+
+  
+
+
+<nav class="md-nav md-nav--primary md-nav--lifted" aria-label="导航栏" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="../../.." title="📚 AI Paper Notes" class="md-nav__button md-logo" aria-label="📚 AI Paper Notes" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 21.5c-1.35-.85-3.8-1.5-5.5-1.5-1.65 0-3.35.3-4.75 1.05-.1.05-.15.05-.25.05-.25 0-.5-.25-.5-.5V6c.6-.45 1.25-.75 2-1 1.11-.35 2.33-.5 3.5-.5 1.95 0 4.05.4 5.5 1.5 1.45-1.1 3.55-1.5 5.5-1.5 1.17 0 2.39.15 3.5.5.75.25 1.4.55 2 1v14.6c0 .25-.25.5-.5.5-.1 0-.15 0-.25-.05-1.4-.75-3.1-1.05-4.75-1.05-1.7 0-4.15.65-5.5 1.5M12 8v11.5c1.35-.85 3.8-1.5 5.5-1.5 1.2 0 2.4.15 3.5.5V7c-1.1-.35-2.3-.5-3.5-.5-1.7 0-4.15.65-5.5 1.5m1 3.5c1.11-.68 2.6-1 4.5-1 .91 0 1.76.09 2.5.28V9.23c-.87-.15-1.71-.23-2.5-.23q-2.655 0-4.5.84zm4.5.17c-1.71 0-3.21.26-4.5.79v1.69c1.11-.65 2.6-.99 4.5-.99 1.04 0 1.88.08 2.5.24v-1.5c-.87-.16-1.71-.23-2.5-.23m2.5 2.9c-.87-.16-1.71-.24-2.5-.24-1.83 0-3.33.27-4.5.8v1.69c1.11-.66 2.6-.99 4.5-.99 1.04 0 1.88.08 2.5.24z"/></svg>
+
+    </a>
+    📚 AI Paper Notes
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/zhaoyang97/Paper-Notes" title="前往仓库" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    Star on GitHub
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../.." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    🏠 首页
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../ICLR2027/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    🔬 ICLR2027
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../AAAI2027/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    🤖 AAAI2027
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../NeurIPS2026/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    🧠 NeurIPS2026
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+      
+        
+      
+    
+    
+      
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" checked>
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    💬 EMNLP2026
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_5" id="__nav_5_label" tabindex="">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_5">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    💬 EMNLP2026
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+          
+          
+        
+      
+    
+    
+      
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5_2" >
+        
+          
+          <label class="md-nav__link" for="__nav_5_2" id="__nav_5_2_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    大语言模型 (164)
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_5_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    大语言模型 (164)
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../llm_reasoning/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    💡 LLM Reasoning (85)
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../llm_agent/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    🦾 LLM Agent (34)
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../llm_alignment/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ⚖️ 对齐与后训练 (1)
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../llm_evaluation/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    📊 LLM 评测 (10)
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../llm_efficiency/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ⚡ LLM 效率 (1)
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../information_retrieval/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    🔍 信息检索/RAG (9)
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../code_intelligence/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    💻 代码智能 (5)
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../multilingual_mt/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    🌐 多语言/翻译 (2)
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../llm_nlp/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    💬 LLM 其他 (17)
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+          
+          
+        
+      
+    
+    
+      
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_5_3" id="__nav_5_3_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    生成与多模态 (31)
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_5_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    生成与多模态 (31)
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../multimodal_vlm/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    🧩 多模态 VLM (24)
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../vlm_reasoning/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    🧠 VLM Reasoning (3)
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../audio_speech/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    🎵 音频/语音 (4)
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+          
+          
+        
+      
+    
+    
+      
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_5_4" id="__nav_5_4_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    视觉、3D 与具身智能 (6)
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_5_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    视觉、3D 与具身智能 (6)
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../robotics/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    🤖 机器人/具身智能 (1)
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../video_understanding/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    📹 视频理解 (5)
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+          
+          
+        
+      
+    
+    
+      
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5_5" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_5_5" id="__nav_5_5_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    强化学习、压缩与理论 (14)
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_5_5_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_5_5">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    强化学习、压缩与理论 (14)
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../reinforcement_learning/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    🎮 强化学习 (1)
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5_5_2" checked>
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    📦 模型压缩 (11)
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_5_5_2" id="__nav_5_5_2_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="3" aria-labelledby="__nav_5_5_2_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_5_5_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    📦 模型压缩 (11)
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../counterfactual_constraint_conditioned_on_policy_distillation_for_multi_constra/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Counterfactual Constraint-Conditioned On-Policy Distillation for Multi-Constraint Instruction Following
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../popular_but_wrong_understanding_and_mitigating_llm_overconfidence_through_knowle/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Popular but Wrong: Understanding and Mitigating LLM Overconfidence through Knowledge Popularity
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../scaling_laws_for_mixed_quantization/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Scaling Laws for Mixed Quantization
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    A^3: Attention-Aware Accurate KV Cache Fusion for Fast Large Language Model Serving
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    A^3: Attention-Aware Accurate KV Cache Fusion for Fast Large Language Model Serving
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="目录">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      目录
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#_1" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        一句话总结
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_2" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        研究背景与动机
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_3" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        方法详解
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_6" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        实验关键数据
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_10" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        亮点与洞察
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_11" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        局限与展望
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_12" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        相关工作与启发
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_13" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        评分
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_14" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        相关论文
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../kv_admission_learning_what_to_write_for_efficient_llm_kv_cache_co/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    KV Admission: Learning What to Write for Efficient LLM KV Cache Compression
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adwin_adaptive_windows_for_horizon_aware_on_policy_distillation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADWIN: Adaptive Windows for Horizon-Aware On-Policy Distillation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../beyond_retraining_free_moe_compression_a_cost_normalized_1463/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Beyond Retraining-Free MoE Compression: A Cost-Normalized Study of Post-Compression Adjustment
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../code_lora_mitigating_the_orthogonality_dilemma_in_continual_le/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    CoDe-LoRA: Mitigating the Orthogonality Dilemma in Continual Learning of LLMs via Knowledge Consolidation and Decoupling
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../jasper_flash_elastic_token_compression_and_progressive_distillation_for_inferenc/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Jasper-Flash: Elastic Token Compression and Progressive Distillation for Inference-Scalable Text Embedding Models
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../nosa_native_and_offloadable_sparse_attention/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    NOSA: Native and Offloadable Sparse Attention
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../prkv_page_restructed_kv_cache_for_high_accuracy_and_efficiency_llm_generation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    PRKV: Page Restructed KV Cache for High Accuracy and Efficiency LLM Generation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../graph_learning/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    🕸️ 图学习 (2)
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+          
+          
+        
+      
+    
+    
+      
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5_6" >
+        
+          
+          <label class="md-nav__link" for="__nav_5_6" id="__nav_5_6_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    安全与可解释 (26)
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_5_6_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5_6">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    安全与可解释 (26)
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../llm_safety/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    🔒 安全 (21)
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../interpretability/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    🔬 可解释性 (1)
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../hallucination/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    👻 幻觉检测 (4)
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+          
+          
+        
+      
+    
+    
+      
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5_7" >
+        
+          
+          <label class="md-nav__link" for="__nav_5_7" id="__nav_5_7_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    AI for Science 与应用 (14)
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_5_7_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5_7">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    AI for Science 与应用 (14)
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../medical_imaging/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    🏥 医学图像 (1)
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../medical_nlp/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    🩺 医疗 LLM (10)
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../social_computing/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    👥 社会计算 (3)
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../ECCV2026/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    🎞️ ECCV2026
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../CVPR2026/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    📷 CVPR2026
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../ICLR2026/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    🔬 ICLR2026
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../ACL2026/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    💬 ACL2026
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../ICML2026/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    🧪 ICML2026
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../AAAI2026/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    🤖 AAAI2026
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../NeurIPS2025/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    🧠 NeurIPS2025
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../ICCV2025/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    📹 ICCV2025
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../ICML2025/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    🧪 ICML2025
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../ACL2025/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    💬 ACL2025
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../CVPR2025/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    📷 CVPR2025
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+      
+        
+        
+      
+    
+    <li class="md-nav__item md-nav__item--pruned md-nav__item--nested">
+      
+        
+  
+  
+  
+    <a href="../../../ECCV2024/" class="md-nav__link">
+      
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    🎞️ ECCV2024
+  
+
+    
+  </span>
+  
+  
+
+      
+        <span class="md-nav__icon md-icon"></span>
+      
+    </a>
+  
+
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+        </div>
+      </div>
+    </div>
+  
+  
+    
+    
+    <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" data-nosnippet >
+      <div class="md-sidebar__scrollwrap">
+        <div class="md-sidebar__inner">
+          
+
+<nav class="md-nav md-nav--secondary" aria-label="目录">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      目录
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#_1" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        一句话总结
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_2" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        研究背景与动机
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_3" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        方法详解
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_6" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        实验关键数据
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_10" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        亮点与洞察
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_11" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        局限与展望
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_12" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        相关工作与启发
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_13" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        评分
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_14" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        相关论文
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+        </div>
+      </div>
+    </div>
+  
+
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+
+  
+  
+  
+  
+<aside class="paper-seo-summary" aria-label="论文摘要">
+  <p class="paper-seo-summary__desc">[EMNLP 2026][模型压缩][大语言模型推理] 针对长文本推理中跨请求 KV Cache 重用因位置错位与注意力缺失导致的性能衰退，提出基于浅层 Query 注意力引导重计算的 $A^3$ 融合算法，在保持 2 倍首字延迟加速的同时实现近乎无损的任务准确率。 大语言模型在多轮对话、长文档问答以及检索增强生成（RAG）…</p>
+  
+  <p class="paper-seo-summary__tags">标签：EMNLP 2026 · 模型压缩 · 大语言模型推理 · KV Cache 重用 · 跨请求融合 · 注意力恢复 · Token 驱逐</p>
+  
+</aside>
+  
+
+
+                  
+
+  <nav class="md-tags" >
+    
+      
+      
+      
+      
+        <span class="md-tag">EMNLP 2026</span>
+      
+    
+      
+      
+      
+      
+        <span class="md-tag">模型压缩</span>
+      
+    
+      
+      
+      
+      
+        <span class="md-tag">大语言模型推理</span>
+      
+    
+      
+      
+      
+      
+        <span class="md-tag">KV Cache 重用</span>
+      
+    
+      
+      
+      
+      
+        <span class="md-tag">跨请求融合</span>
+      
+    
+      
+      
+      
+      
+        <span class="md-tag">注意力恢复</span>
+      
+    
+      
+      
+      
+      
+        <span class="md-tag">Token 驱逐</span>
+      
+    
+  </nav>
+
+
+  
+  
+
+
+<p><a href="https://papernotes.org/EMNLP2026/model_compression/a_3_attention_aware_accurate_kv_cache_fusion_for_fast_large_language_model_servi/"><img alt="在线阅读" src="https://img.shields.io/badge/%E5%9C%A8%E7%BA%BF%E9%98%85%E8%AF%BB-papernotes.org-1f6feb?style=flat-square&amp;logo=readthedocs&amp;logoColor=white" /></a><br />
+📖 在 <a href="https://papernotes.org/EMNLP2026/model_compression/a_3_attention_aware_accurate_kv_cache_fusion_for_fast_large_language_model_servi/">papernotes.org</a> 阅读本文：支持目录导航、公式/图表渲染与全站搜索。</p>
+<h1 id="a3-attention-aware-accurate-kv-cache-fusion-for-fast-large-language-model-serving">A^3: Attention-Aware Accurate KV Cache Fusion for Fast Large Language Model Serving<a class="headerlink" href="#a3-attention-aware-accurate-kv-cache-fusion-for-fast-large-language-model-serving" title="Permanent link">&para;</a></h1>
+<p><strong>会议</strong>: EMNLP 2026<br />
+<strong>论文</strong>: <a href="https://aclanthology.org/2026.emnlp-main.113/">ACL Anthology</a><br />
+<strong>代码</strong>: <a href="https://github.com/yczhounlp/ragkv">https://github.com/yczhounlp/ragkv</a><br />
+<strong>领域</strong>: 模型压缩<br />
+<strong>关键词</strong>: 大语言模型推理, KV Cache 重用, 跨请求融合, 注意力恢复, Token 驱逐<br />
+<strong>网页版</strong>: <a href="https://papernotes.org/EMNLP2026/model_compression/a_3_attention_aware_accurate_kv_cache_fusion_for_fast_large_language_model_servi/">https://papernotes.org/EMNLP2026/model_compression/a_3_attention_aware_accurate_kv_cache_fusion_for_fast_large_language_model_servi/</a>  </p>
+<h2 id="_1">一句话总结<a class="headerlink" href="#_1" title="Permanent link">&para;</a></h2>
+<p>针对长文本推理中跨请求 KV Cache 重用因位置错位与注意力缺失导致的性能衰退，提出基于浅层 Query 注意力引导重计算的 <span class="arithmatex">\(A^3\)</span> 融合算法，在保持 2 倍首字延迟加速的同时实现近乎无损的任务准确率。</p>
+<h2 id="_2">研究背景与动机<a class="headerlink" href="#_2" title="Permanent link">&para;</a></h2>
+<p>大语言模型在多轮对话、长文档问答以及检索增强生成（RAG）等长上下文场景中展现出强大的处理能力，但自回归解码过程中长文本带来的庞大计算量与显存开销构成了严峻的落地瓶颈。为缓解 Prefill 阶段的高额开销，跨请求 KV Cache 重用技术应运而生：系统预先计算并持久化存储高频或共享文档块的 KV Cache，在后续请求到达时直接拼接复用。然而，这种离线分块预计算的机制破坏了自回归 Transformer 固有的序列依赖，带来了双重精度损失：一是各文本块预计算时绝对位置均从零开始，拼接入完整序列时面临位置编码失真（Position Loss）；二是后续文本块无法对前面块施加因果注意力，且所有分块在离线时均未见过用户的实时 Query（Attention Loss）。</p>
+<p>现有重用工作虽引入了不同程度的修复策略，但在信息密集型检索与问答任务中仍存在显著的精度鸿沟。针对位置损失，基于旋转位置编码（RoPE）的旋转变换能够有效校正绝对位置；但针对注意力损失的弥补却陷入了低效与盲目。无论是如 CacheBlend 这类依据拼接值状态与真实值之间的数值偏差来挑选重计算 token，还是如 LegoLink 依据 Attention Sink 规则机械重计算每个分块首尾固定数目的 token，本质上都脱离了用户实际输入的 Query。这种脱节导致系统计算了大量与当前问题毫无关联的背景 token，而真正承载答案、与 Query 高度相关的关键 token 却未能被刷新状态。在 Qasper 等基准测试中，已有启发式策略对高注意力 token 的捕获命中率仅有 30% 至 37.5%，使得长文本关键信息检索任务频繁失效。</p>
+<p>解决该矛盾的核心在于打破离线块重用与在线 Query 之间的信息孤岛，用最低的计算代价把重计算预算精确投射到与 Query 语义共振的上下文 token 上。与其在脱离查询的情况下根据静态特征盲目重算，不如利用 LLM 浅层网络中 Query 对全局上下文的初始注意力分布作为语义探针，精准锚定需要重计算的关键 token，同时结合正交的 KV Cache 驱逐策略在解码阶段压缩显存。<strong>核心 idea：在通过 RoPE 恢复全局位置的基础上，利用模型首层解码产生的 Query 真实注意力分布自适应筛选高相关性 token 进行局部前向重计算，以微秒级筛选开销与局部计算实现高保真注意力恢复，并与 Token 驱逐无缝级联兼顾首字延迟与解码吞吐。</strong></p>
+<h2 id="_3">方法详解<a class="headerlink" href="#_3" title="Permanent link">&para;</a></h2>
+<h3 id="_4">整体框架<a class="headerlink" href="#_4" title="Permanent link">&para;</a></h3>
+<p><span class="arithmatex">\(A^3\)</span>（Attention-Aware Accurate KV Cache Fusion）针对标准长文本请求输入 <span class="arithmatex">\(X = (S, \{D_1, D_2, \dots, D_k\}, Q)\)</span> 展开，其中包含系统提示词 <span class="arithmatex">\(S\)</span>、若干可重用的长文档分块 <span class="arithmatex">\(D_i\)</span> 以及用户查询 <span class="arithmatex">\(Q\)</span>。整个推理流程分为三个有机阶段以及一个正交加速扩展：首先在离线阶段对共享分块预计算未加 RoPE 的 Key 和原始 Value 并存入持久化介质；在线请求到达时，通过 RoPE 矩阵对拼接后的全局 Key 施加全局绝对位置恢复；随后通过模型首层计算 Query 对各文档 token 的注意力聚合权重，自适应挑选出高权重集合进行局部前向注意力恢复；最后在生成首字后，可选地接入基于注意力聚类的 Token 驱逐机制以压缩后续自回归解码显存。</p>
+<p>整个系统的端到端处理流水线如下所示：</p>
+<pre class="mermaid"><code>%%{init: {'flowchart': {'rankSpacing': 24, 'nodeSpacing': 28, 'padding': 6, 'wrappingWidth': 400}}}%%
+flowchart TD
+    A["输入: 系统提示 S + 候选文档分块 D + 用户查询 Q"] --&gt; B["阶段 1: 离线分块无 RoPE 预计算与持久化存储"]
+    B --&gt; C["阶段 2: 全局 RoPE 旋转矩阵位置恢复"]
+    C --&gt; D["阶段 3: 首层 Query 引导注意力打分与局部重计算"]
+    D --&gt; E["阶段 4: 自适应 KV 驱逐与低延迟自回归解码"]
+    E --&gt; F["输出: 兼顾准确率与吞吐的高质量生成结果"]</code></pre>
+<h3 id="_5">关键设计<a class="headerlink" href="#_5" title="Permanent link">&para;</a></h3>
+<p><strong>1. 离线分块无 RoPE 预计算与持久化存储：消除重复 Prefill 开销并保留位置解耦特性</strong>
+传统 Prefill 阶段每次遇到相同参考文档都需要完整过一遍模型前向传播，极大浪费了算力。为此，<span class="arithmatex">\(A^3\)</span> 预先对系统提示 <span class="arithmatex">\(S\)</span> 与各个文档块 <span class="arithmatex">\(D_i\)</span> 进行前向推理生成各层 KV Cache：
+$<span class="arithmatex">\(K_i, V_i = \text{LLM}_\theta(i), \quad i \in \{S, D_1, D_2, \dots, D_k\}\)</span>$
+关键在于，存储在 SSD 等持久化介质中的 Key 张量是应用 RoPE 之前的原始状态（Pre-RoPE Keys）。因为分块独立编码时局部位置从 0 开始计数，若固化了局部位置编码，后续拼接在任意次序或偏移位置时将无法反解。保留未加旋转的原始 Key，使得后续在线阶段可以按任意拼接顺序自由注入真实的绝对位置。</p>
+<p><strong>2. 全局 RoPE 旋转矩阵位置恢复：以极低计算复杂度精确校正拼接序列位置失真</strong>
+当在线请求将系统提示、多个文档块与用户 Query 拼接为完整输入序列 <span class="arithmatex">\(X\)</span> 时，各文档在长序列中的全局偏移起始于 <span class="arithmatex">\(|S| + \sum |D_j|\)</span>。由于 RoPE 具有正交旋转不变性与线性叠加性质，对未编码位置的拼接 Key 张量 <span class="arithmatex">\(K_{\text{cat}}\)</span>，只需按其在长上下文中的全局绝对位置索引 <span class="arithmatex">\(m \in \{0, 1, \dots, |X|-1\}\)</span> 统一左乘旋转矩阵 <span class="arithmatex">\(R^h_{\Theta, m}\)</span> 即可完成位置校正：
+$<span class="arithmatex">\(K'_{\text{cat}} = R^h_{\Theta, m} K_{\text{cat}}\)</span>$
+该过程仅作用于拼接好的文档 Key 矩阵，Value 张量天生与位置无关因此保持不变；而 Query 则作为在线新输入在正常前向中实时施加 RoPE。RoPE 旋转只涉及逐元素复数乘法，在 GPU 上耗时极微，直接消除了分块预计算带来的位置偏差。</p>
+<p><strong>3. 首层 Query 引导注意力打分与局部重计算：精准捕获问答关键信息并恢复因果跨块注意力</strong>
+仅校正位置仍遗留因果掩码阻断的块间注意力缺失问题。为了使重计算命中真正承载答案的 token，<span class="arithmatex">\(A^3\)</span> 利用 Transformer 第 0 层解码块输出的浅层表征作为语义探测器。在模型第 1 层，提取 Query 表征 <span class="arithmatex">\(Q_{\text{true}}\)</span> 与经过位置恢复后的真实 Key 表征 <span class="arithmatex">\(K_{\text{true}}\)</span>，计算所有 Query token 对文档 token <span class="arithmatex">\(d_i\)</span> 的跨注意力权重总和作为语义相关度得分：
+$<span class="arithmatex">\(s(d_i) = \sum_{j} \text{Softmax}\left(\frac{q_j K_{j}^{\top}}{\sqrt{h}}\right)\Big|_{d_i}\)</span>$
+依据该得分选取前 <span class="arithmatex">\(p = r \cdot n\)</span> 个 token 构成待重计算集合 <span class="arithmatex">\(R_e\)</span>（其中 <span class="arithmatex">\(r\)</span> 为重计算比例超参，<span class="arithmatex">\(n\)</span> 为输入总长）。在后续深层 <span class="arithmatex">\(l &gt; 1\)</span> 中，<span class="arithmatex">\(A^3\)</span> 仅让 <span class="arithmatex">\(R_e \cup Q\)</span> 对应的隐藏状态向前传播并覆写自身的 KV Cache：
+$<span class="arithmatex">\(K'^l_{\text{cat}}[R_e, Q] \leftarrow X^l W^l_k, \quad V^l_{\text{cat}}[R_e, Q] \leftarrow X^l W^l_v\)</span>$
+由于其他背景 token 不参与隐状态更新，每层前向计算复杂度从 <span class="arithmatex">\(O(n^2)\)</span> 骤降至 <span class="arithmatex">\(O(|R_e \cup Q| \cdot n)\)</span>。在 6,000 token 长度下，<span class="arithmatex">\(R_e\)</span> 的计算开销仅需 0.1 ms，却将关键信息检索时的注意力对齐损失显著压低至接近完整全量计算水平。</p>
+<p><strong>4. 自适应 KV 驱逐与低延迟自回归解码：正交协同解决非首字显存膨胀与吞吐瓶颈</strong>
+单纯的 KV Cache 重用技术仅能削减首字生成延迟（TTFT），而在长文本自回归生成阶段（TPOT），庞大的上下文 KV Cache 依然占据海量显存并拖慢解码吞吐。为此，<span class="arithmatex">\(A^3\)</span> 在首字生成后级联了正交的 Token 驱逐策略。系统首先无条件完整保留开头的系统提示 <span class="arithmatex">\(S\)</span> 与用户查询 <span class="arithmatex">\(Q\)</span>（因其占据空间小且充当注意力锚点），针对剩余的中间上下文，采用基于累计注意力权重的 SnapKV 算法在各注意力头自适应保留关键 token，将最大容量约束在预设预算 <span class="arithmatex">\(C\)</span> 之内。实验证明，重用机制引入的轻微逼近误差与驱逐引入的稀疏误差呈现近似线性叠加而非恶性相乘，在几乎不损失生成质量的前提下释放约 4.4GB 显存，使系统在单卡 20GB 条件下达到原本 24GB 才能支持的长文本服务吞吐。</p>
+<h2 id="_6">实验关键数据<a class="headerlink" href="#_6" title="Permanent link">&para;</a></h2>
+<h3 id="_7">主实验<a class="headerlink" href="#_7" title="Permanent link">&para;</a></h3>
+<p>论文在 LLaMA3-8B-Instruct 与 Mistral-7B-Instruct-v0.2 上对 LongBench 基准进行了系统测试，对比了完整前向（Vanilla）、无重计算直接拼接（FullReuse）、仅位置恢复（PIE）、基于值偏差重计算（CacheBlend）和基于首尾 Sink 规则重计算（LegoLink）五种基准方案。</p>
+<table>
+<thead>
+<tr>
+<th>模型</th>
+<th>方法</th>
+<th>Single-Doc QA (Qasper / MultiQ)</th>
+<th>Multi-Doc QA (Hotpot / 2WikiM)</th>
+<th>Summarization (GovRep / MultiN)</th>
+<th>Few-shot (TREC / TriviaQ)</th>
+<th>Others (SAMSum / PCount / LCC)</th>
+<th>LongBench 平均分</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>LLaMA3-8B-Inst</strong></td>
+<td>Vanilla (上界)</td>
+<td>40.52 / 45.65</td>
+<td>48.81 / 33.51</td>
+<td>33.11 / 25.59</td>
+<td>68.33 / 89.45</td>
+<td>39.82 / 12.06 / 57.41</td>
+<td>44.93</td>
+</tr>
+<tr>
+<td></td>
+<td>FullReuse</td>
+<td>4.63 / 5.27</td>
+<td>3.48 / 1.71</td>
+<td>13.96 / 7.48</td>
+<td>0.67 / 1.55</td>
+<td>1.89 / 4.25 / 25.43</td>
+<td>6.39</td>
+</tr>
+<tr>
+<td></td>
+<td>PIE</td>
+<td>34.71 / 30.07</td>
+<td>38.55 / 30.29</td>
+<td>27.55 / 23.52</td>
+<td>61.33 / 88.30</td>
+<td>39.30 / 5.67 / 64.12</td>
+<td>40.31</td>
+</tr>
+<tr>
+<td></td>
+<td>CacheBlend</td>
+<td>35.03 / 32.82</td>
+<td>36.97 / 28.53</td>
+<td>28.47 / 24.45</td>
+<td>67.67 / 87.58</td>
+<td>39.07 / 5.67 / 56.29</td>
+<td>40.23</td>
+</tr>
+<tr>
+<td></td>
+<td>LegoLink</td>
+<td>34.53 / 30.79</td>
+<td>36.15 / 30.46</td>
+<td>27.49 / 23.96</td>
+<td>67.00 / 87.20</td>
+<td>39.16 / 7.00 / 56.52</td>
+<td>40.02</td>
+</tr>
+<tr>
+<td></td>
+<td><strong>Ours (<span class="arithmatex">\(A^3\)</span>)</strong></td>
+<td><strong>39.07</strong> / <strong>36.46</strong></td>
+<td><strong>42.17</strong> / <strong>32.56</strong></td>
+<td><strong>28.88</strong> / <strong>24.55</strong></td>
+<td><strong>68.67</strong> / <strong>89.25</strong></td>
+<td><strong>39.33</strong> / <strong>8.67</strong> / <strong>65.39</strong></td>
+<td><strong>43.18</strong></td>
+</tr>
+<tr>
+<td><strong>Mistral-7B-Inst</strong></td>
+<td>Vanilla (上界)</td>
+<td>20.09 / 42.59</td>
+<td>24.10 / 18.37</td>
+<td>32.35 / 25.43</td>
+<td>62.33 / 88.60</td>
+<td>40.47 / 3.92 / 62.68</td>
+<td>38.27</td>
+</tr>
+<tr>
+<td></td>
+<td>FullReuse</td>
+<td>5.00 / 5.42</td>
+<td>0.97 / 0.39</td>
+<td>22.37 / 21.20</td>
+<td>0.33 / 2.36</td>
+<td>2.38 / 1.83 / 27.80</td>
+<td>8.19</td>
+</tr>
+<tr>
+<td></td>
+<td>PIE</td>
+<td>20.26 / 38.85</td>
+<td>24.14 / 17.15</td>
+<td>31.73 / 25.62</td>
+<td>59.33 / 76.95</td>
+<td>39.86 / 5.30 / 62.34</td>
+<td>36.50</td>
+</tr>
+<tr>
+<td></td>
+<td>CacheBlend</td>
+<td>21.72 / 39.17</td>
+<td>25.19 / 18.19</td>
+<td>32.24 / 25.74</td>
+<td>59.67 / 75.04</td>
+<td>40.16 / 3.39 / 61.82</td>
+<td>36.58</td>
+</tr>
+<tr>
+<td></td>
+<td>LegoLink</td>
+<td>21.38 / 40.14</td>
+<td>25.46 / 17.13</td>
+<td>32.03 / 25.72</td>
+<td>59.67 / 75.82</td>
+<td>40.16 / 4.34 / 63.57</td>
+<td>36.86</td>
+</tr>
+<tr>
+<td></td>
+<td><strong>Ours (<span class="arithmatex">\(A^3\)</span>)</strong></td>
+<td>21.12 / 39.31</td>
+<td><strong>25.52</strong> / <strong>18.38</strong></td>
+<td><strong>32.41</strong> / 25.28</td>
+<td>59.67 / 76.44</td>
+<td><strong>40.25</strong> / 3.15 / <strong>65.22</strong></td>
+<td><strong>36.98</strong></td>
+</tr>
+</tbody>
+</table>
+<p>在极限检索评测 Needle-in-a-Haystack（LLaMA3-8B-Instruct，8000 tokens）中，各方法检索准确率呈现明显梯度：Vanilla 达到 99.9%，FullReuse 仅有 32.5%，PIE 恢复至 86.4%，LegoLink 达到 89.3%，CacheBlend 达到 94.3%，而 <span class="arithmatex">\(A^3\)</span> 达到了 97.4% 的高准确率。</p>
+<h3 id="_8">消融实验<a class="headerlink" href="#_8" title="Permanent link">&para;</a></h3>
+<p>消融重点评估了正交 Token 驱逐扩展（Eviction Extension, ex）接入前后对各模型任务性能的影响，以及在推理延迟和显存上的收益表现。</p>
+<table>
+<thead>
+<tr>
+<th>模型</th>
+<th>驱逐扩展 (Evict)</th>
+<th>Qasper</th>
+<th>MultiQ</th>
+<th>Hotpot</th>
+<th>2WikiM</th>
+<th>GovRep</th>
+<th>MultiN</th>
+<th>TREC</th>
+<th>TriviaQ</th>
+<th>SAMSum</th>
+<th>PCount</th>
+<th>LCC</th>
+<th>LongBench 平均分</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>LLaMA3-8B-Inst</strong></td>
+<td>否 (<span class="arithmatex">\(\times\)</span>)</td>
+<td>39.07</td>
+<td>36.46</td>
+<td>42.17</td>
+<td>32.56</td>
+<td>28.88</td>
+<td>24.55</td>
+<td>68.67</td>
+<td>89.25</td>
+<td>39.33</td>
+<td>8.67</td>
+<td>65.39</td>
+<td><strong>43.18</strong></td>
+</tr>
+<tr>
+<td></td>
+<td>是 (<span class="arithmatex">\(\checkmark\)</span>)</td>
+<td>36.19</td>
+<td>35.05</td>
+<td>42.31</td>
+<td>32.68</td>
+<td>25.84</td>
+<td>22.90</td>
+<td>67.00</td>
+<td>89.25</td>
+<td>37.64</td>
+<td>8.67</td>
+<td>61.34</td>
+<td><strong>41.72</strong> (-1.46)</td>
+</tr>
+<tr>
+<td><strong>Mistral-7B-Inst</strong></td>
+<td>否 (<span class="arithmatex">\(\times\)</span>)</td>
+<td>21.12</td>
+<td>39.31</td>
+<td>25.52</td>
+<td>18.38</td>
+<td>32.41</td>
+<td>25.28</td>
+<td>59.67</td>
+<td>76.44</td>
+<td>40.25</td>
+<td>3.15</td>
+<td>65.22</td>
+<td><strong>36.98</strong></td>
+</tr>
+<tr>
+<td></td>
+<td>是 (<span class="arithmatex">\(\checkmark\)</span>)</td>
+<td>18.87</td>
+<td>39.42</td>
+<td>25.67</td>
+<td>17.28</td>
+<td>30.03</td>
+<td>24.70</td>
+<td>58.67</td>
+<td>82.65</td>
+<td>39.74</td>
+<td>2.67</td>
+<td>62.89</td>
+<td><strong>36.60</strong> (-0.38)</td>
+</tr>
+<tr>
+<td><strong>Qwen2.5-7B-Inst</strong></td>
+<td>否 (<span class="arithmatex">\(\times\)</span>)</td>
+<td>38.96</td>
+<td>41.18</td>
+<td>38.92</td>
+<td>25.77</td>
+<td>31.04</td>
+<td>22.61</td>
+<td>64.00</td>
+<td>86.56</td>
+<td>40.42</td>
+<td>4.87</td>
+<td>62.44</td>
+<td><strong>41.52</strong></td>
+</tr>
+<tr>
+<td></td>
+<td>是 (<span class="arithmatex">\(\checkmark\)</span>)</td>
+<td>33.50</td>
+<td>39.38</td>
+<td>39.21</td>
+<td>26.04</td>
+<td>28.55</td>
+<td>21.55</td>
+<td>61.67</td>
+<td>85.98</td>
+<td>39.39</td>
+<td>6.03</td>
+<td>59.17</td>
+<td><strong>40.04</strong> (-1.48)</td>
+</tr>
+</tbody>
+</table>
+<p>在系统开销与加速指标方面：
+1. <strong>重计算开销</strong>：在 6,000 token 输入下，首层计算 <span class="arithmatex">\(R_e\)</span> 的耗时仅为 0.1 ms，几乎对整体 Prefill 耗时无影响。
+2. <strong>TTFT 与加速比</strong>：在统一重计算比率 <span class="arithmatex">\(r=0.15\)</span> 下，<span class="arithmatex">\(A^3\)</span> 相较于 Vanilla 实现了约 2.0 倍的 TTFT 加速，且计算延迟与 CacheBlend 完全一致。
+3. <strong>显存与吞吐扩展</strong>：引入驱逐扩展后（最大缓存 <span class="arithmatex">\(C=1024\)</span>，约占输入 17%），在 10K 输入时节省了约 4.4GB 的 GPU 显存，MultiQ 任务上 TPOT 降低 25%；并发批处理场景下吞吐量随 batch size 增大显著攀升。</p>
+<h3 id="_9">关键发现<a class="headerlink" href="#_9" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>问答与检索对注意力重对齐极度敏感</strong>：在摘要任务（如 MultiNews、SAMSum）中，即使无重计算的 PIE 也能取得与 Vanilla 接近的成绩（缺失局部细节不影响主旨归纳）；但在 Qasper、HotpotQA 等强依赖关键证据检索的任务中，CacheBlend 与 LegoLink 出现明显性能坍塌，而 <span class="arithmatex">\(A^3\)</span> 凭借 Query 引导将 LLaMA3 上的 Qasper 从 35.03 显著挽救至 39.07。</li>
+<li><strong>跨层注意力一致性保证了浅层探测的有效性</strong>：消融与可视化表明，首层 Query 对文档的注意力分布高度预示了深层（第 13、22、31 层）的跨块相关性。仅依赖第 1 层的浅层前向做决策，避免了向深层渗透导致的重复计算开销。</li>
+<li><strong>重用与驱逐误差呈线性可加性</strong>：在 LongBench 和 Ruler 上的深入评测表明，同时应用重用和驱逐两种有损机制并不会诱发灾难性崩塌，其精度下降幅度与各自单独应用时的降幅之和基本相当，验证了二者联合优化的工程实用性。</li>
+</ul>
+<h2 id="_10">亮点与洞察<a class="headerlink" href="#_10" title="Permanent link">&para;</a></h2>
+<ul>
+<li><strong>以浅层注意力的极低代价撬动深层全局一致性</strong>：利用第 1 层注意力探针（耗时仅 0.1 ms）替代深层全量计算或盲目启发式规则，用 <span class="arithmatex">\(O(|Q|N)\)</span> 的微小代价换取了对关键信息长程依赖的精确对齐。</li>
+<li><strong>首个验证 KV 重用与 KV 驱逐正交协同的工作</strong>：突破了以往研究仅关注 Prefill（重用）或仅关注 Decoding（驱逐）的割裂视角，通过将离线重用与在线自适应驱逐结合，打通了兼顾首字延迟（TTFT）与每字解码延迟（TPOT）的全链路加速范式。</li>
+<li><strong>可复用的模块化存储与位置解耦设计</strong>：采用 Pre-RoPE Key 离线持久化与在线全局旋转乘法的解耦机制，使得分块 KV 缓存能够完全摆脱文档拼接次序的束缚，可直接无缝嵌入各类动态 Prompt 编排与 RAG 检索管线。</li>
+</ul>
+<h2 id="_11">局限与展望<a class="headerlink" href="#_11" title="Permanent link">&para;</a></h2>
+<ul>
+<li><strong>模型架构普适性局限</strong>：方法高度依赖基于 Transformer 的注意力计算结构以及 RoPE 旋转位置编码。对于采用状态空间模型（如 Mamba）或非 RoPE 编码（如 ALiBi、绝对可学习位置编码）的架构，无法直接套用当前的旋转恢复与注意力得分机制。</li>
+<li><strong>大规模高并发下的 I/O 与存储瓶颈</strong>：实验主要关注 GPU 计算延迟，但在大规模生产部署中，海量分块 KV Cache 在 SSD 上的存储容量开销以及通过 PCIe 从内存向 GPU 搬运张量的带宽将成为显著瓶颈，高并发下可能受制于主机 CPU 与总线性能。</li>
+<li><strong>未来改进方向</strong>：可进一步探索结合更细粒度量化（如 2-bit/4-bit KV Cache 量化如 KIVI）的三位一体压缩方案（重用 + 驱逐 + 量化），并深入研究基于多轮对话动态滑窗的在线热缓存管理机制。</li>
+</ul>
+<h2 id="_12">相关工作与启发<a class="headerlink" href="#_12" title="Permanent link">&para;</a></h2>
+<ul>
+<li><strong>vs CacheBlend (Yao et al., 2025)</strong>: CacheBlend 依赖拼接后 Value 状态与真实值的数值差异来决定重计算候选，属于缺乏 Query 引导的被动修正；<span class="arithmatex">\(A^3\)</span> 主动引入用户当前查询的注意力分布作为引导，以相同的重计算算力（<span class="arithmatex">\(r=0.15\)</span>）在关键信息检索准确率上显著提升（Needle 从 94.3% 提升至 97.4%）。</li>
+<li><strong>vs LegoLink (Hu et al., 2025)</strong>: LegoLink 基于 Attention Sink 先验固定重算每个文本块的首尾 20 个 token，对块内部包含的关键答案无能为力；<span class="arithmatex">\(A^3\)</span> 采用数据驱动的自适应筛选机制，摆脱了对特定模型 Sink 强弱的依赖，在多模型上展现出更稳健的跨任务泛化能力。</li>
+<li><strong>vs SnapKV (Li et al., 2024a) &amp; H2O (Zhang et al., 2023)</strong>: 传统 Token 驱逐算法仅应用于标准未重用的长文本解码以压缩显存，不具备复用离线缓存的能力；<span class="arithmatex">\(A^3\)</span> 证明了其不仅可以无缝承接重用后的混合 KV Cache，还能在线性可控的微小精度损耗下实现吞吐量的大幅跃升。</li>
+</ul>
+<h2 id="_13">评分<a class="headerlink" href="#_13" title="Permanent link">&para;</a></h2>
+<ul>
+<li>新颖性: ⭐⭐⭐⭐☆ [敏锐指出已有重计算重用方法缺乏 Query 引导的根本缺陷，巧妙利用首层注意力实现了极低开销的精准对齐]</li>
+<li>实验充分度: ⭐⭐⭐⭐⭐ [覆盖 3 款主流开源大模型、三大长上下文权威 Benchmark，兼顾算法精度、消融分析与真实硬件推理延迟测算]</li>
+<li>写作质量: ⭐⭐⭐⭐⭐ [逻辑链路严密连贯，图表详实清晰，问题定位与机制推导非常扎实]</li>
+<li>价值: ⭐⭐⭐⭐⭐ [直击长文本 RAG 与长对话实际部署中的算力与延迟痛点，提供了一套可直接落地的完整融合与加速方案]</li>
+</ul>
+<!-- RELATED:START -->
+
+<div class="related-papers">
+<h2 id="_14">相关论文<a class="headerlink" href="#_14" title="Permanent link">&para;</a></h2>
+<ul>
+<li><a href="../../../ICLR2026/model_compression/lookaheadkv_fast_and_accurate_kv_cache_eviction_by_glimpsing_into_the_future_wit/">[ICLR 2026] LookaheadKV: Fast and Accurate KV Cache Eviction by Glimpsing into the Future without Generation</a></li>
+</ul>
+</div>
+<!-- RELATED:END -->
+
+
+
+
+
+
+
+  
+  
+
+
+
+
+
+
+                
+
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  回到页面顶部
+</button>
+        
+      </main>
+      
+        
+<footer class="md-footer" data-nosnippet>
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      
+<div class="md-copyright personal-attribution">
+  
+  <div class="personal-attribution__original">✨本站笔记由 AI 辅助生成，仅供学术参考，如有错误欢迎指正</div>
+  
+  <div class="personal-attribution__row">
+    <span class="personal-attribution__label">内容来源</span>
+    <span>基于 <a href="https://github.com/zhaoyang97/Paper-Notes">Paper-Notes · zhaoyang97</a></span>
+    <span class="personal-attribution__divider" aria-hidden="true">·</span>
+    <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/">CC BY-NC-SA 4.0</a>
+    <span class="personal-attribution__divider" aria-hidden="true">·</span>
+    <a href="../../../MyNotes/about/">版权与来源说明</a>
+  </div>
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+      <div class="md-progress" data-md-component="progress" role="progressbar"></div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "../../..", "features": ["navigation.instant", "navigation.instant.progress", "navigation.tabs", "navigation.sections", "navigation.indexes", "navigation.top", "navigation.prune", "content.code.copy", "toc.follow"], "search": "../../../assets/javascripts/workers/search.2c215733.min.js", "tags": null, "translations": {"clipboard.copied": "\u5df2\u590d\u5236", "clipboard.copy": "\u590d\u5236", "search.result.more.one": "\u5728\u8be5\u9875\u4e0a\u8fd8\u6709 1 \u4e2a\u7b26\u5408\u6761\u4ef6\u7684\u7ed3\u679c", "search.result.more.other": "\u5728\u8be5\u9875\u4e0a\u8fd8\u6709 # \u4e2a\u7b26\u5408\u6761\u4ef6\u7684\u7ed3\u679c", "search.result.none": "\u6ca1\u6709\u627e\u5230\u7b26\u5408\u6761\u4ef6\u7684\u7ed3\u679c", "search.result.one": "\u627e\u5230 1 \u4e2a\u7b26\u5408\u6761\u4ef6\u7684\u7ed3\u679c", "search.result.other": "# \u4e2a\u7b26\u5408\u6761\u4ef6\u7684\u7ed3\u679c", "search.result.placeholder": "\u952e\u5165\u4ee5\u5f00\u59cb\u641c\u7d22", "search.result.term.missing": "\u7f3a\u5c11", "select.version": "\u9009\u62e9\u5f53\u524d\u7248\u672c"}, "version": null}</script>
+    
+    
+
+      <script src="../../../assets/javascripts/bundle.d7400e89.min.js"></script>
+      
+        <script src="../../../javascripts/title-link.js"></script>
+      
+        <script src="../../../javascripts/mathjax.js"></script>
+      
+        <script src="https://unpkg.com/mathjax@3.2.2/es5/tex-mml-chtml.js"></script>
+      
+        <script src="../../../javascripts/search-page.js"></script>
+      
+    
+
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/mathjax/3.2.2/es5/tex-mml-chtml.min.js"></script>
+
+
+  </body>
+</html>
